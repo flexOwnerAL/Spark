@@ -72,9 +72,10 @@ internal fun MemoryEditorDialog(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(initial) { mutableStateOf(initial) }
+    var draft by androidx.compose.runtime.saveable.rememberSaveable(initial.id, initial.tier, stateSaver = MemoryDraft.Saver) { mutableStateOf<MemoryDraft?>(initial) }
+    val currentDraft = draft ?: initial
     var error by remember(initial) { mutableStateOf<String?>(null) }
-    val contentLimit = if (draft.tier == MemoryTier.INSTANT) MemoryStore.MAX_INSTANT_CONTENT else MemoryStore.MAX_CONTENT
+    val contentLimit = if (currentDraft.tier == MemoryTier.INSTANT) MemoryStore.MAX_INSTANT_CONTENT else MemoryStore.MAX_CONTENT
 
     AlertDialog(
         modifier = Modifier.clickHaptics(),
@@ -82,28 +83,28 @@ internal fun MemoryEditorDialog(
         title = { Text(stringResource(if (initial.id == null) R.string.memory_add else R.string.memory_edit)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ChoicePill(TIER_CHOICES, draft.tier, { draft = draft.copy(tier = it) }, Modifier.fillMaxWidth(), fillWidth = true, height = CHOICE_HEIGHT)
+                ChoicePill(TIER_CHOICES, currentDraft.tier, { draft = currentDraft.copy(tier = it) }, Modifier.fillMaxWidth(), fillWidth = true, height = CHOICE_HEIGHT)
                 FormField(
-                    value = draft.title,
-                    onValueChange = { draft = draft.copy(title = it.take(MemoryStore.MAX_TITLE)); error = null },
+                    value = currentDraft.title,
+                    onValueChange = { draft = currentDraft.copy(title = it.take(MemoryStore.MAX_TITLE)); error = null },
                     label = stringResource(R.string.memory_title),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FormField(
-                    value = draft.content,
-                    onValueChange = { draft = draft.copy(content = it); error = null },
+                    value = currentDraft.content,
+                    onValueChange = { draft = currentDraft.copy(content = it); error = null },
                     label = stringResource(R.string.memory_content),
                     singleLine = false,
-                    isError = draft.content.length > contentLimit || error != null,
-                    supportingText = error ?: "${draft.content.length} / $contentLimit",
+                    isError = currentDraft.content.length > contentLimit || error != null,
+                    supportingText = error ?: "${currentDraft.content.length} / $contentLimit",
                     modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
                 )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onSubmit(draft) { failure -> if (failure == null) onDismiss() else error = failure } },
-                enabled = draft.canSubmit && draft.content.length <= contentLimit,
+                onClick = { onSubmit(currentDraft) { failure -> if (failure == null) onDismiss() else error = failure } },
+                enabled = currentDraft.canSubmit && currentDraft.content.length <= contentLimit,
              modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),) { Text(stringResource(R.string.settings_save)) }
         },
         dismissButton = {

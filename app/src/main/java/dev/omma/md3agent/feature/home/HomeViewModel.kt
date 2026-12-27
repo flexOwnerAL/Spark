@@ -6,6 +6,8 @@ import dev.omma.md3agent.conversation.ChatActivity
 import dev.omma.md3agent.conversation.ConversationRunner
 import dev.omma.md3agent.data.chat.ChatDraft
 import dev.omma.md3agent.data.chat.ChatRepository
+import dev.omma.md3agent.data.chat.DeletedFolder
+import dev.omma.md3agent.data.chat.DeletedProject
 import dev.omma.md3agent.data.chat.FolderLook
 import dev.omma.md3agent.data.db.ChatSummary
 import dev.omma.md3agent.data.settings.AgentSettings
@@ -30,7 +32,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class ChatAge { TODAY, YESTERDAY, THIS_WEEK, EARLIER }
+enum class ChatAge { PINNED, TODAY, YESTERDAY, THIS_WEEK, EARLIER }
 
 data class ChatEntry(val chat: ChatSummary, val draft: ChatDraft?) {
     val id: String get() = chat.id
@@ -48,10 +50,10 @@ sealed interface ChatFilter {
 }
 
 sealed interface HomeNotice {
-    val chatIds: Set<String>
-
-    data class Trashed(override val chatIds: Set<String>) : HomeNotice
-    data class Archived(override val chatIds: Set<String>) : HomeNotice
+    data class Trashed(val chatIds: Set<String>) : HomeNotice
+    data class Archived(val chatIds: Set<String>) : HomeNotice
+    data class FolderDeleted(val name: String, val deleted: DeletedFolder) : HomeNotice
+    data class ProjectDeleted(val name: String, val deleted: DeletedProject) : HomeNotice
 }
 
 data class HomeUiState(
@@ -121,7 +123,7 @@ class HomeViewModel(
         } ?: ChatFilter.All
         val visible = all.filter { entry -> entry.chat.belongsTo(shown) }
         HomeUiState(
-            groups = group(visible),
+            groups = group(visible, shown),
             folders = folders,
             projects = projects,
             filter = shown,
@@ -183,9 +185,17 @@ class HomeViewModel(
         viewModelScope.launch { chats.emptyTrash() }
     }
 
-    fun undo(notice: HomeNotice) = when (notice) {
-        is HomeNotice.Trashed -> restore(notice.chatIds)
-        is HomeNotice.Archived -> unarchive(notice.chatIds)
+    fun pin(chatIds: Set<String>) = update(chatIds) { chats.pin(it) }
+
+    fun unpin(chatIds: Set<String>) = update(chatIds) { chats.unpin(it) }
+
+    fun undo(notice: HomeNotice) {
+        when (notice) {
+            is HomeNotice.Trashed -> restore(notice.chatIds)
+            is HomeNotice.Archived -> unarchive(notice.chatIds)
+            is HomeNotice.FolderDeleted -> viewModelScope.launch { chats.restoreFolder(notice.deleted) }
+            is HomeNotice.ProjectDeleted -> viewModelScope.launch { chats.restoreProject(notice.deleted) }
+        }
     }
 
     private fun update(chatIds: Set<String>, change: suspend (Set<String>) -> Unit) {
@@ -214,7 +224,9 @@ class HomeViewModel(
 
     fun deleteFolder(folderId: String) {
         filter.update { if (it == ChatFilter.Folder(folderId)) ChatFilter.All else it }
-        viewModelScope.launch { chats.deleteFolder(folderId) }
+        viewModelScope.launch {
+            chats.deleteFolder(folderId)?.let { _notices.send(HomeNotice.FolderDeleted(it.folder.name, it)) }
+        }
     }
 
     fun moveToProject(chatIds: Set<String>, projectId: String?) {
@@ -239,7 +251,9 @@ class HomeViewModel(
 
     fun deleteProject(projectId: String) {
         filter.update { if (it == ChatFilter.Project(projectId)) ChatFilter.All else it }
-        viewModelScope.launch { chats.deleteProject(projectId) }
+        viewModelScope.launch {
+            chats.deleteProject(projectId)?.let { _notices.send(HomeNotice.ProjectDeleted(it.project.name, it)) }
+        }
     }
 
     fun observeProjectFiles(projectId: String) = chats.observeProjectFiles(projectId)
@@ -250,6 +264,10 @@ class HomeViewModel(
 
     fun deleteProjectFile(file: ProjectFileEntity) {
         viewModelScope.launch { chats.deleteProjectFile(file.id) }
+    }
+
+    fun restoreProjectFile(file: ProjectFileEntity) {
+        viewModelScope.launch { chats.restoreProjectFile(file) }
     }
 
     /** The composer creates the chat row on the first message; leave the project note for it. */
@@ -263,26 +281,44 @@ class HomeViewModel(
         ChatFilter.Trash -> trashedAt != null
     }
 
-    private fun group(entries: List<ChatEntry>): List<ChatGroup> {
-        val today = LocalDate.now(zone())
-        return entries
-            .groupBy { ageOf(it.sortedAt, today) }
+    private fun group(entries: List<ChatEntry>, filter: ChatFilter): List<ChatGroup> =
+        ChatGrouping.group(entries, filter, LocalDate.now(zone()), zone())
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+}
+
+/**
+ * Pinned chats form their own first group (newest pin first) in the regular
+ * lists; archive/trash keep plain age grouping so a pinned chat there does
+ * not jump out of its age section.
+ */
+internal object ChatGrouping {
+    private const val DAYS_IN_WEEK = 7L
+
+    fun group(entries: List<ChatEntry>, filter: ChatFilter, today: LocalDate, zone: ZoneId): List<ChatGroup> {
+        val pinning = filter != ChatFilter.Archive && filter != ChatFilter.Trash
+        val (pinned, rest) = if (pinning) entries.partition { it.chat.pinnedAt != null } else emptyList<ChatEntry>() to entries
+        val pinnedGroup = pinned
+            .sortedByDescending { it.chat.pinnedAt }
+            .takeIf { it.isNotEmpty() }
+            ?.let { listOf(ChatGroup(ChatAge.PINNED, it)) }
+            .orEmpty()
+        val ageGroups = rest
+            .groupBy { ageOf(it.sortedAt, today, zone) }
             .toSortedMap()
             .map { (age, items) -> ChatGroup(age, items) }
+        return pinnedGroup + ageGroups
     }
 
-    private fun ageOf(epochMillis: Long, today: LocalDate): ChatAge {
-        val date = Instant.ofEpochMilli(epochMillis).atZone(zone()).toLocalDate()
+    private fun ageOf(epochMillis: Long, today: LocalDate, zone: ZoneId): ChatAge {
+        val date = Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
         return when {
             !date.isBefore(today) -> ChatAge.TODAY
             date == today.minusDays(1) -> ChatAge.YESTERDAY
             date.isAfter(today.minusDays(DAYS_IN_WEEK)) -> ChatAge.THIS_WEEK
             else -> ChatAge.EARLIER
         }
-    }
-
-    private companion object {
-        const val STOP_TIMEOUT_MS = 5_000L
-        const val DAYS_IN_WEEK = 7L
     }
 }

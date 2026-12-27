@@ -15,7 +15,7 @@ class OnboardingFlowTest {
         val steps = OnboardingFlow.full(facts(ModePreset.EVERYDAY, provider = true))
         assertEquals(
             listOf(
-                OnboardingStep.WELCOME, OnboardingStep.ABOUT, OnboardingStep.GOALS, OnboardingStep.EXPERIENCE, OnboardingStep.PLACES,
+                OnboardingStep.WELCOME, OnboardingStep.LANGUAGE, OnboardingStep.THEME, OnboardingStep.ABOUT, OnboardingStep.GOALS, OnboardingStep.EXPERIENCE, OnboardingStep.PLACES,
                 OnboardingStep.MODE, OnboardingStep.PROVIDER, OnboardingStep.DONE,
             ),
             steps,

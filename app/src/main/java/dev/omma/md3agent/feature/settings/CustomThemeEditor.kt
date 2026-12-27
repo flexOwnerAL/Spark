@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import dev.omma.md3agent.feature.chat.readableContentColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
@@ -207,7 +208,7 @@ private fun CustomThemeRow(
                     Icon(
                         MaterialSymbols.Rounded.Check,
                         contentDescription = stringResource(R.string.custom_theme_active),
-                        tint = Color.White,
+                        tint = readableContentColor(seed),
                         modifier = Modifier.size(20.dp),
                     )
                 }

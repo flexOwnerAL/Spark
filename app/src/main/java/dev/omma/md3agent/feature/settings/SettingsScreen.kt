@@ -65,7 +65,6 @@ data class SettingsDestinations(
     val chat: () -> Unit,
     val gestures: () -> Unit,
     val export: () -> Unit,
-    val templates: () -> Unit,
     val toolPresets: () -> Unit,
     val about: () -> Unit,
     val agent: () -> Unit,
@@ -94,7 +93,6 @@ data class SettingsDestinations(
         SettingsPage.APPEARANCE -> appearance()
         SettingsPage.GESTURES -> gestures()
         SettingsPage.EXPORT -> export()
-        SettingsPage.TEMPLATES -> templates()
         SettingsPage.TOOL_PRESETS -> toolPresets()
         SettingsPage.VOICE -> voice()
         SettingsPage.TOOLS -> tools()
@@ -198,7 +196,6 @@ private fun pageSummary(page: SettingsPage, settings: AppSettings, registry: Too
     SettingsPage.APPEARANCE -> stringResource(R.string.settings_appearance_summary)
     SettingsPage.GESTURES -> stringResource(R.string.settings_gestures_summary)
     SettingsPage.EXPORT -> stringResource(R.string.settings_export_summary)
-    SettingsPage.TEMPLATES -> stringResource(R.string.settings_templates_summary)
     SettingsPage.TOOL_PRESETS -> stringResource(R.string.settings_tool_presets_summary)
     SettingsPage.VOICE -> voiceSummary(settings)
     SettingsPage.TOOLS -> toolsSummary(settings, registry)

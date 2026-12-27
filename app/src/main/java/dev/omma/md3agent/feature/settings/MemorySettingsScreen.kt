@@ -2,6 +2,7 @@ package dev.omma.md3agent.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.runtime.Composable
@@ -15,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.composables.icons.materialsymbols.rounded.Search
+import com.composables.icons.materialsymbols.rounded.Close
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.db.MemoryTier
 import dev.omma.md3agent.data.memory.MemoryStore
@@ -32,7 +35,8 @@ fun MemorySettingsScreen(onBack: () -> Unit) {
     val probe by viewModel.probe.collectAsStateWithLifecycle()
     val models by viewModel.models.collectAsStateWithLifecycle()
     val lists by viewModel.lists.collectAsStateWithLifecycle()
-    var editing by remember { mutableStateOf<MemoryDraft?>(null) }
+    val memoryQuery by viewModel.query.collectAsStateWithLifecycle()
+    var editing by rememberSaveable(stateSaver = MemoryDraft.Saver) { mutableStateOf<MemoryDraft?>(null) }
     var pickingModel by rememberSaveable { mutableStateOf(false) }
 
     val save = embedding?.let { current ->
@@ -59,6 +63,37 @@ fun MemorySettingsScreen(onBack: () -> Unit) {
                         onProbe = viewModel::probeEmbeddings,
                     )
                 }
+            }
+            item {
+                androidx.compose.material3.OutlinedTextField(
+                    value = memoryQuery,
+                    onValueChange = viewModel::setQuery,
+                    placeholder = { androidx.compose.material3.Text(stringResource(R.string.memory_search_hint_field)) },
+                    leadingIcon = {
+                        androidx.compose.material3.Icon(
+                            com.composables.icons.materialsymbols.MaterialSymbols.Rounded.Search,
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = if (memoryQuery.isNotEmpty()) {
+                        {
+                            androidx.compose.material3.IconButton(onClick = { viewModel.setQuery("") }) {
+                                androidx.compose.material3.Icon(
+                                    com.composables.icons.materialsymbols.MaterialSymbols.Rounded.Close,
+                                    contentDescription = stringResource(R.string.files_search_clear),
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    shape = androidx.compose.material3.MaterialTheme.shapes.extraLarge,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (memoryQuery.isNotBlank() && lists.instant.isEmpty() && lists.longTerm.isEmpty()) {
+                item { SectionCaption(stringResource(R.string.memory_search_empty)) }
             }
             memorySection(
                 tier = MemoryTier.INSTANT,

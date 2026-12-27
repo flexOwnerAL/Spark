@@ -42,6 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import dev.omma.md3agent.feature.chat.readableContentColor
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -250,6 +256,7 @@ private fun AccentSwatch(
         label = "accentLabelColor",
     )
     val shape = RoundedCornerShape(SWATCH_CORNER)
+    val accentName = stringResource(accentLabel(accent))
     val ringShape = RoundedCornerShape(SWATCH_CORNER - SWATCH_RING_INSET)
     val labelStyle = if (isSelected) {
         MaterialTheme.typography.labelSmallEmphasized
@@ -267,6 +274,11 @@ private fun AccentSwatch(
                 .aspectRatio(1f)
                 .morphPress(restRadius = SWATCH_CORNER, pressedRadius = 6.dp)
                 .clip(shape)
+                .semantics {
+                    contentDescription = accentName
+                    role = Role.RadioButton
+                    selected = isSelected
+                }
                 .clickable(interactionSource = interactions, indication = null) { onClick() },
             contentAlignment = Alignment.Center,
         ) {
@@ -301,8 +313,10 @@ private fun AccentSwatch(
                 ) {
                     Icon(
                         MaterialSymbols.Rounded.Check,
-                        contentDescription = stringResource(accentLabel(accent)),
-                        tint = Color.White,
+                        contentDescription = null,
+                        // Black or white by real contrast: white vanished on
+                        // light accents (lime, amber, peach).
+                        tint = readableContentColor(AccentColors.swatch(accent)),
                         modifier = Modifier.size(24.dp),
                     )
                 }

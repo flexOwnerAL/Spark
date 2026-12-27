@@ -39,7 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings › Capabilities › Plugins: installable `.sparkplugin` tool packs.
+ * Settings › Capabilities › Plugins: installable `.plugin` tool packs
+ * (legacy `.sparkplugin` files install too).
  * A plugin is a JSON manifest with http/prompt tools — no code runs — and
  * enabled plugins register their tools with the model. See PluginManifest
  * for the format and sandbox rules.
@@ -149,6 +150,7 @@ fun PluginsSettingsScreen(onBack: () -> Unit) {
                 }
             }
             SectionCaption(stringResource(R.string.plugins_format_hint))
+            SectionCaption("Формат файла: .plugin (старые .sparkplugin тоже устанавливаются)")
         }
     }
 
@@ -162,7 +164,7 @@ fun PluginsSettingsScreen(onBack: () -> Unit) {
                     value = url,
                     onValueChange = { url = it },
                     label = stringResource(R.string.plugins_url_label),
-                    placeholder = "https://example.com/plugin.sparkplugin",
+                    placeholder = "https://example.com/plugin.plugin",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )

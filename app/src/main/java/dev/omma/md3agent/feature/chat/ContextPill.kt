@@ -72,5 +72,5 @@ fun ContextMeter.description(): String = UiText.Resource(R.string.chat_context_d
 private fun ContextMeter.tokenTexts() = listOf(ReplyMetaFormat.tokens(used), ReplyMetaFormat.tokens(limit))
 
 private val RING_SIZE = 20.dp
-private val RING_BUTTON_SIZE = 40.dp
+private val RING_BUTTON_SIZE = 48.dp
 private val RING_BUTTON_RING = 22.dp

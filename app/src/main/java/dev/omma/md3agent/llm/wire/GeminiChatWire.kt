@@ -68,6 +68,8 @@ object GeminiChatWire : ChatWire {
             }
         }
         putJsonObject("generationConfig") {
+            chat.options.clampedMaxTokens?.let { put("maxOutputTokens", it) }
+            chat.options.clampedTemperature?.let { put("temperature", it) }
             chat.options.reasoningEffort?.let { putThinking(chat.model, it) }
             when (chat.options.output) {
                 ModelOutput.TEXT -> Unit
@@ -149,7 +151,7 @@ object GeminiChatWire : ChatWire {
         private var nextCallIndex = 0
 
         override fun events(chunk: JsonObject): List<CompletionEvent> {
-            chunk.obj("promptFeedback")?.text("blockReason")?.let { throw ProviderException.Http(code = 0, message = "Blocked by Gemini: $it") }
+            chunk.obj("promptFeedback")?.text("blockReason")?.let { throw ProviderException.Filtered(it) }
             val events = mutableListOf<CompletionEvent>()
             val candidate = (chunk["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject
             (candidate?.obj("content")?.get("parts") as? JsonArray)?.forEach { part -> (part as? JsonObject)?.let { events += partEvents(it) } }

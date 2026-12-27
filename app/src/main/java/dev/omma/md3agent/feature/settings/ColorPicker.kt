@@ -41,6 +41,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.omma.md3agent.R
@@ -171,6 +176,11 @@ internal fun ColorPicker(color: Color, onColorChange: (Color) -> Unit, modifier:
                             color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
                             shape = CircleShape,
                         )
+                        .semantics {
+                            contentDescription = swatch.toHexString()
+                            role = Role.RadioButton
+                            this.selected = selected
+                        }
                         .morphPress(restRadius = SWATCH_SIZE / 2, pressedRadius = 4.dp, pressedScale = 0.94f).clickable {
                             val hsv = hsvOf(swatch)
                             emit(hsv[0], hsv[1], hsv[2])
@@ -252,7 +262,7 @@ private val PALETTE = listOf(
 
 private val SV_HEIGHT = 180.dp
 private val HUE_HEIGHT = 28.dp
-private val SWATCH_SIZE = 36.dp
+private val SWATCH_SIZE = 48.dp
 private val PREVIEW_SIZE = 52.dp
 private const val THUMB_RADIUS = 14f
 private const val HUE_THUMB_RADIUS = 12f

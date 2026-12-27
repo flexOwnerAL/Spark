@@ -42,7 +42,6 @@ import dev.omma.md3agent.feature.settings.JailbreaksScreen
 import dev.omma.md3agent.feature.settings.ChatSettingsScreen
 import dev.omma.md3agent.feature.settings.ExportSettingsScreen
 import dev.omma.md3agent.feature.settings.GesturesSettingsScreen
-import dev.omma.md3agent.feature.settings.TemplatesSettingsScreen
 import dev.omma.md3agent.feature.settings.ToolPresetsSettingsScreen
 import dev.omma.md3agent.feature.settings.ModelsScreen
 import dev.omma.md3agent.feature.settings.RemindersScreen
@@ -64,9 +63,18 @@ import dev.omma.md3agent.ui.haptics.clickHaptics
 import androidx.compose.ui.Modifier
 import dev.omma.md3agent.feature.home.ChatFilter
 import dev.omma.md3agent.feature.home.HomeScreen
+import dev.omma.md3agent.feature.settings.ScheduledTasksScreen
+import dev.omma.md3agent.system.share.SharedIntake
 
 @Composable
-fun AppNavHost(chatToOpen: String?, onChatOpened: () -> Unit, target: LaunchTarget?, onTargetHandled: () -> Unit) {
+fun AppNavHost(
+    chatToOpen: String?,
+    onChatOpened: () -> Unit,
+    target: LaunchTarget?,
+    onTargetHandled: () -> Unit,
+    shared: SharedIntake? = null,
+    onSharedHandled: () -> Unit = {},
+) {
     val container = (LocalContext.current.applicationContext as App).container
     val onboarded by remember(container) { container.settings.settings.map { it.mode.onboarded }.distinctUntilChanged() }
         .collectAsStateWithLifecycle(initialValue = null)
@@ -75,11 +83,21 @@ fun AppNavHost(chatToOpen: String?, onChatOpened: () -> Unit, target: LaunchTarg
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         return
     }
-    AppNavGraph(start, chatToOpen, onChatOpened, target, onTargetHandled)
+    // Shared content waits out onboarding: it lands in a new chat, which
+    // only exists once the user has a provider set up.
+    AppNavGraph(start, chatToOpen, onChatOpened, target, onTargetHandled, shared.takeIf { onboarded == true }, onSharedHandled)
 }
 
 @Composable
-private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Unit, target: LaunchTarget?, onTargetHandled: () -> Unit) {
+private fun AppNavGraph(
+    start: Any,
+    chatToOpen: String?,
+    onChatOpened: () -> Unit,
+    target: LaunchTarget?,
+    onTargetHandled: () -> Unit,
+    shared: SharedIntake?,
+    onSharedHandled: () -> Unit,
+) {
     val container = (LocalContext.current.applicationContext as App).container
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
@@ -95,6 +113,23 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
         navController.popBackStack(HomeRoute, inclusive = false)
         homeRequest = requested
         onTargetHandled()
+    }
+    LaunchedEffect(shared) {
+        val intake = shared ?: return@LaunchedEffect
+        // Import first, then navigate: the new-chat screen reads its draft
+        // once when its view model is created, so the shared text and
+        // photos must already be in that draft.
+        val imported = intake.imageUris.mapNotNull { uri ->
+            runCatching { container.attachments.import(uri) }.getOrNull()
+        }
+        val draft = container.chats.draft(null)
+        val text = listOf(draft.text.trim(), intake.text.trim())
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .joinToString("\n\n")
+        container.chats.saveDraft(null, text, draft.attachments + imported)
+        navController.navigate(ChatRoute()) { popUpTo(HomeRoute) }
+        onSharedHandled()
     }
     NavHost(
         navController = navController,
@@ -114,6 +149,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                 onOpenChat = { navController.navigate(ChatRoute(it)) },
                 onOpenMessage = { chatId, messageId -> navController.navigate(ChatRoute(chatId, focusMessageId = messageId)) },
                 onOpenFolder = { root -> navController.navigate(FolderRoute(root.name)) },
+                onOpenLocation = { location -> navController.navigate(location.toRoute()) },
                 onOpenMedia = { navController.navigate(MediaRoute) },
                 onOpenCollection = { filter ->
                     when (filter) {
@@ -131,7 +167,6 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                     chat = { navController.navigate(ChatSettingsRoute) },
                     gestures = { navController.navigate(GesturesSettingsRoute) },
                     export = { navController.navigate(ExportSettingsRoute) },
-                    templates = { navController.navigate(TemplatesSettingsRoute) },
                     toolPresets = { navController.navigate(ToolPresetsSettingsRoute) },
                     about = { navController.navigate(AboutRoute) },
                     agent = { navController.navigate(AgentsRoute) },
@@ -220,7 +255,13 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
         screen<NetworkSettingsRoute>(backMotion) { NetworkSettingsScreen(onBack = navController::popBackStack) }
         screen<IpRotationSettingsRoute>(backMotion) { IpRotationSettingsScreen(onBack = navController::popBackStack) }
         screen<ToolSettingsRoute>(backMotion) { ToolSettingsScreen(onBack = navController::popBackStack) }
-        screen<RemindersRoute>(backMotion) { RemindersScreen(onBack = navController::popBackStack) }
+        screen<RemindersRoute>(backMotion) {
+            RemindersScreen(
+                onBack = navController::popBackStack,
+                onOpenScheduled = { navController.navigate(ScheduledTasksRoute) },
+            )
+        }
+        screen<ScheduledTasksRoute>(backMotion) { ScheduledTasksScreen(onBack = navController::popBackStack) }
         screen<DeviceAccessRoute>(backMotion) { DeviceAccessScreen(onBack = navController::popBackStack) }
         screen<NotificationSettingsRoute>(backMotion) { NotificationSettingsScreen(onBack = navController::popBackStack) }
         screen<AssistantInvokeRoute>(backMotion) { AssistantInvokeSettingsScreen(onBack = navController::popBackStack) }
@@ -229,7 +270,6 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
         screen<ChatSettingsRoute>(backMotion) { ChatSettingsScreen(onBack = navController::popBackStack) }
         screen<GesturesSettingsRoute>(backMotion) { GesturesSettingsScreen(onBack = navController::popBackStack) }
         screen<ExportSettingsRoute>(backMotion) { ExportSettingsScreen(onBack = navController::popBackStack) }
-        screen<TemplatesSettingsRoute>(backMotion) { TemplatesSettingsScreen(onBack = navController::popBackStack) }
         screen<ToolPresetsSettingsRoute>(backMotion) { ToolPresetsSettingsScreen(onBack = navController::popBackStack) }
         screen<AboutRoute>(backMotion) {
             AboutScreen(

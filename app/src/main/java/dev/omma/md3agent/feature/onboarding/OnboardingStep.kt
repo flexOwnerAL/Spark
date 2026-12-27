@@ -4,6 +4,7 @@ import dev.omma.md3agent.data.settings.ModePreset
 
 enum class OnboardingStep(val calm: Boolean) {
     WELCOME(calm = false),
+    LANGUAGE(calm = true),
     THEME(calm = true),
     ABOUT(calm = true),
     GOALS(calm = true),
@@ -35,6 +36,7 @@ object OnboardingFlow {
         val withAgents = facts.preset != ModePreset.EVERYDAY
         return buildList {
             add(OnboardingStep.WELCOME)
+            add(OnboardingStep.LANGUAGE)
             add(OnboardingStep.THEME)
             add(OnboardingStep.ABOUT)
             addAll(SURVEY)

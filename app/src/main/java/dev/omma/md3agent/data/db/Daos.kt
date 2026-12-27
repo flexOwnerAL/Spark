@@ -22,6 +22,7 @@ data class ChatSummary(
     val trashedAt: Long? = null,
     val agentId: String? = null,
     val projectId: String? = null,
+    val pinnedAt: Long? = null,
 )
 
 data class AttachedFiles(val role: MessageRole, val attachmentsJson: String, val createdAt: Long)
@@ -41,18 +42,27 @@ data class MessageHit(
 interface ChatDao {
     @Query(
         """
-        SELECT c.id, c.title, c.updatedAt, c.modelId, c.folderId, c.iconKey, c.colorKey, c.shapeKey, c.archivedAt, c.trashedAt, c.agentId, c.projectId,
+        SELECT c.id, c.title, c.updatedAt, c.modelId, c.folderId, c.iconKey, c.colorKey, c.shapeKey, c.archivedAt, c.trashedAt, c.agentId, c.projectId, c.pinnedAt,
             (SELECT m.content FROM messages m
              WHERE m.chatId = c.id AND m.role IN ('USER', 'ASSISTANT') AND m.content != ''
              ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage
         FROM chats c
-        ORDER BY c.updatedAt DESC
+        ORDER BY c.pinnedAt IS NULL, c.pinnedAt DESC, c.updatedAt DESC
         """,
     )
     fun observeSummaries(): Flow<List<ChatSummary>>
 
+    @Query("UPDATE chats SET pinnedAt = :pinnedAt WHERE id IN (:ids)")
+    suspend fun setPinned(ids: List<String>, pinnedAt: Long?)
+
     @Query("SELECT * FROM chats WHERE id = :id")
     fun observe(id: String): Flow<ChatEntity?>
+
+    @Query("SELECT * FROM chats ORDER BY createdAt ASC")
+    suspend fun listAll(): List<ChatEntity>
+
+    @Upsert
+    suspend fun upsertAll(chats: List<ChatEntity>)
 
     @Query("SELECT * FROM chats WHERE id = :id")
     suspend fun get(id: String): ChatEntity?
@@ -133,10 +143,16 @@ interface ChatDao {
         FROM messages m JOIN chats c ON c.id = m.chatId
         WHERE c.trashedAt IS NULL AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
         ORDER BY m.createdAt DESC
-        LIMIT :limit
+        LIMIT :limit OFFSET :offset
         """,
     )
-    suspend fun searchMessages(query: String, limit: Int): List<MessageHit>
+    suspend fun searchMessages(query: String, limit: Int, offset: Int = 0): List<MessageHit>
+
+    @Query("SELECT id FROM chats WHERE folderId = :folderId")
+    suspend fun idsInFolder(folderId: String): List<String>
+
+    @Query("SELECT id FROM chats WHERE projectId = :projectId")
+    suspend fun idsInProject(projectId: String): List<String>
 }
 
 @Dao
@@ -152,6 +168,15 @@ interface FolderDao {
 
     @Query("DELETE FROM folders WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("SELECT * FROM folders WHERE id = :id")
+    suspend fun get(id: String): FolderEntity?
+
+    @Query("SELECT * FROM folders ORDER BY createdAt ASC")
+    suspend fun listAll(): List<FolderEntity>
+
+    @Upsert
+    suspend fun upsertAll(folders: List<FolderEntity>)
 }
 
 @Dao
@@ -185,6 +210,18 @@ interface ProjectDao {
 
     @Query("DELETE FROM project_files WHERE id = :id")
     suspend fun deleteFile(id: String)
+
+    @Query("SELECT * FROM projects ORDER BY createdAt ASC")
+    suspend fun listAll(): List<ProjectEntity>
+
+    @Upsert
+    suspend fun upsertAll(projects: List<ProjectEntity>)
+
+    @Query("SELECT * FROM project_files ORDER BY createdAt ASC")
+    suspend fun listAllFiles(): List<ProjectFileEntity>
+
+    @Upsert
+    suspend fun upsertAllFiles(files: List<ProjectFileEntity>)
 }
 
 private const val ACTIVE_PATH = """
@@ -206,6 +243,12 @@ abstract class MessageDao {
 
     @Query("SELECT * FROM messages WHERE chatId = :chatId")
     abstract suspend fun all(chatId: String): List<MessageEntity>
+
+    @Query("SELECT * FROM messages ORDER BY createdAt ASC")
+    abstract suspend fun listAll(): List<MessageEntity>
+
+    @Upsert
+    abstract suspend fun upsertAll(messages: List<MessageEntity>)
 
     @Query("SELECT * FROM messages WHERE id = :id")
     abstract suspend fun get(id: String): MessageEntity?
@@ -236,6 +279,33 @@ abstract class MessageDao {
 
     @Query("DELETE FROM messages WHERE id IN (:ids)")
     abstract suspend fun deleteAll(ids: List<String>)
+
+    /** Points every child of the deleted rows at [parentId] so the thread stays connected. */
+    @Query("UPDATE messages SET parentId = :parentId WHERE id IN (:ids)")
+    abstract suspend fun reparent(ids: List<String>, parentId: String?)
+
+    @Query("UPDATE chats SET leafId = :leafId, updatedAt = :updatedAt WHERE id = :chatId")
+    abstract suspend fun moveLeafOrNull(chatId: String, leafId: String?, updatedAt: Long)
+
+    /**
+     * Deletes [ids] (one message, or every row of one reply) and re-links the
+     * surviving children to [parentId]. The leaf only moves when it was one of
+     * the deleted rows; then it falls back to [parentId] (possibly null).
+     */
+    @Transaction
+    open suspend fun deleteAndReparent(chatId: String, ids: List<String>, childIds: List<String>, parentId: String?, leafWasDeleted: Boolean, at: Long) {
+        if (childIds.isNotEmpty()) reparent(childIds, parentId)
+        deleteAll(ids)
+        if (leafWasDeleted) moveLeafOrNull(chatId, parentId, at)
+    }
+
+    /** Undo of [deleteAndReparent]: rows back in, children re-linked to their original parents, leaf restored. */
+    @Transaction
+    open suspend fun restoreDeleted(chatId: String, rows: List<MessageEntity>, childParents: Map<String, String?>, leafId: String?, at: Long) {
+        insertAll(rows)
+        childParents.forEach { (childId, parentId) -> reparent(listOf(childId), parentId) }
+        moveLeafOrNull(chatId, leafId, at)
+    }
 
     @Transaction
     open suspend fun add(message: MessageEntity, at: Long) {
@@ -279,6 +349,12 @@ interface MemoryDao {
     @Query("SELECT * FROM memories WHERE tier = :tier ORDER BY createdAt ASC")
     suspend fun listTier(tier: MemoryTier): List<MemoryEntity>
 
+    @Query("SELECT * FROM memories ORDER BY createdAt ASC")
+    suspend fun listAll(): List<MemoryEntity>
+
+    @Upsert
+    suspend fun upsertAll(memories: List<MemoryEntity>)
+
     @Query("SELECT * FROM memories WHERE id = :id")
     suspend fun get(id: String): MemoryEntity?
 
@@ -302,6 +378,9 @@ interface ReminderDao {
 
     @Insert
     suspend fun insert(reminder: ReminderEntity)
+
+    @Upsert
+    suspend fun upsertAll(reminders: List<ReminderEntity>)
 
     @Query("DELETE FROM reminders WHERE id = :id")
     suspend fun delete(id: String): Int

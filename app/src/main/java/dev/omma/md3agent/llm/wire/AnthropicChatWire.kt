@@ -43,7 +43,12 @@ object AnthropicChatWire : ChatWire {
         val budget = chat.options.reasoningEffort?.let(::thinkingBudget)?.takeUnless { midToolLoop(chat.turns) && !continuesThinking(chat.turns, replay) }
         put("model", chat.model)
         put("stream", true)
-        put("max_tokens", OUTPUT_TOKENS + (budget ?: 0))
+        // Anthropic requires max_tokens; the user's setting wins, the
+        // constant is only the fallback when they never set one. The
+        // thinking budget rides on top so it cannot eat the whole answer.
+        put("max_tokens", (chat.options.clampedMaxTokens ?: OUTPUT_TOKENS) + (budget ?: 0))
+        // With extended thinking Anthropic only accepts temperature 1.
+        if (budget == null) chat.options.clampedTemperature?.let { put("temperature", it) }
         budget?.let { putJsonObject("thinking") { put("type", "enabled"); put("budget_tokens", it) } }
         val system = chat.turns.filter { it.role == ChatTurn.Role.SYSTEM }.joinToString("\n\n") { it.content }
         if (system.isNotBlank()) {
@@ -181,6 +186,9 @@ object AnthropicChatWire : ChatWire {
             "content_block_delta" -> blockDelta(chunk.int("index") ?: 0, chunk.obj("delta"))
             "content_block_stop" -> blockStop(chunk.int("index") ?: 0)
             "message_delta" -> messageDelta(chunk)
+            // Terminal event; message_delta normally carried the stop
+            // reason already, this only covers gateways that drop it.
+            "message_stop" -> listOf(CompletionEvent.Finished(reason = null))
             else -> emptyList()
         }
 

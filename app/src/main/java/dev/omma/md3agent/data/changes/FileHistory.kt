@@ -47,6 +47,12 @@ class FileHistory(
         return changes
     }
 
+    /** Net change per file for the whole chat, most recently touched first. */
+    suspend fun chatChanges(revisions: List<RevisionEntity>): List<FileChange> =
+        revisions.groupBy { it.path }.values
+            .mapNotNull { netChange(it) }
+            .sortedByDescending { change -> revisions.last { it.id == change.lastId }.createdAt }
+
     suspend fun diff(change: FileChange): List<DiffLine>? = withContext(Dispatchers.IO) {
         val before = if (change.created) "" else blobs.read(change.firstId, RevisionBlobs.Side.BEFORE)?.decodeToString() ?: return@withContext null
         val after = blobs.read(change.lastId, RevisionBlobs.Side.AFTER)?.decodeToString() ?: return@withContext null

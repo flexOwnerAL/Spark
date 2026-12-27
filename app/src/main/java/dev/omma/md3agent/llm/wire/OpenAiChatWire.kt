@@ -113,6 +113,16 @@ object OpenAiChatWire : ChatWire {
             ModelOutput.IMAGE -> putJsonArray("modalities") { add("image") }
             ModelOutput.TEXT_AND_IMAGE -> putJsonArray("modalities") { add("image"); add("text") }
         }
+        // Only sent when the user set them: some reasoning models reject an
+        // explicit temperature or the legacy max_tokens field outright.
+        options.clampedMaxTokens?.let { cap ->
+            if (chat.model.lowercase().let { it.startsWith("o1") || it.startsWith("o3") || it.startsWith("o4") || it.startsWith("gpt-5") }) {
+                put("max_completion_tokens", cap)
+            } else {
+                put("max_tokens", cap)
+            }
+        }
+        options.clampedTemperature?.let { put("temperature", it) }
         putJsonObject("stream_options") { put("include_usage", true) }
         val fingerprint = promptFingerprint(chat.turns, chat.tools)
         val replay = chat.turns.mapNotNull { it.reasoning }.all { it.matches(ApiFormat.OPENAI, chat.model, fingerprint) }

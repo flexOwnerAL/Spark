@@ -131,7 +131,12 @@ class ReadNotesTool(files: DeviceFiles) : Tool {
         if (title != null) {
             val content = runCatching { notes.read(title) }.getOrNull()
                 ?: return ToolOutcome.error("No note titled \"$title\"; call $NAME without arguments to list notes")
-            return ToolOutcome(content.take(MAX_READ_CHARS))
+            if (content.length <= MAX_READ_CHARS) return ToolOutcome(content)
+            return ToolOutcome(
+                content.take(MAX_READ_CHARS) +
+                    "\n…[note truncated: showing first $MAX_READ_CHARS of ${content.length} characters; " +
+                    "the rest of the note was not shown. Read it in parts with read_file if you need the end.]",
+            )
         }
         val all = notes.list()
         if (all.isEmpty()) return ToolOutcome("There are no saved notes yet")
@@ -145,7 +150,8 @@ class ReadNotesTool(files: DeviceFiles) : Tool {
                     withContext(Dispatchers.IO) { file.readText() }
                 }.getOrDefault("")
                 if (query !in name.lowercase() && query !in text.lowercase()) continue
-                val snippet = text.replace(WHITESPACE, " ").trim().take(SNIPPET_CHARS)
+                val flat = text.replace(WHITESPACE, " ").trim()
+                val snippet = flat.take(SNIPPET_CHARS) + if (flat.length > SNIPPET_CHARS) " …[snippet truncated]" else "" 
                 lines += "$name | ${dates.format(Date(file.lastModified()))} | $snippet"
             } else {
                 lines += "$name | ${dates.format(Date(file.lastModified()))} | ${file.length()} bytes"
@@ -153,7 +159,13 @@ class ReadNotesTool(files: DeviceFiles) : Tool {
             if (lines.size >= MAX_LISTED) break
         }
         if (lines.isEmpty()) return ToolOutcome("No notes match \"$query\"")
-        return ToolOutcome("Notes (${lines.size}):\n" + lines.joinToString("\n"))
+        val capped = lines.size >= MAX_LISTED && all.size > lines.size
+        val header = if (capped) {
+            "Notes (showing first ${lines.size} matches; the list was truncated at $MAX_LISTED, more may exist):"
+        } else {
+            "Notes (${lines.size}):"
+        }
+        return ToolOutcome(header + "\n" + lines.joinToString("\n"))
     }
 
     companion object {

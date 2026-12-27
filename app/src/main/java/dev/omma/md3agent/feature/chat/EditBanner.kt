@@ -31,7 +31,7 @@ fun EditBanner(onCancel: () -> Unit, modifier: Modifier = Modifier) {
             color = color,
             modifier = Modifier.weight(1f).padding(start = 8.dp),
         )
-        IconButton(onClick = onCancel, modifier = Modifier.size(40.dp).morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+        IconButton(onClick = onCancel, modifier = Modifier.size(48.dp).morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
             Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.chat_edit_cancel), tint = color, modifier = Modifier.size(20.dp))
         }
     }

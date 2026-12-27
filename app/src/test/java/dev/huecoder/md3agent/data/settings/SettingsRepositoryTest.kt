@@ -235,7 +235,7 @@ class SettingsRepositoryTest {
         val settings = repository.current()
         assertEquals(PresetProviders.ALL.map { it.id }, settings.providers.map { it.id })
         assertTrue(settings.providers.none { it.id == ZenCatalog.PROVIDER_ID })
-        assertEquals(3, settings.provider(PresetProviders.AGNES_ID)!!.allApiKeys.size)
+        assertTrue(settings.provider(PresetProviders.AGNES_ID)!!.allApiKeys.isEmpty())
         // The default model comes from the live /models list, not from seeding.
         assertNull(settings.activeSelection)
     }
@@ -278,7 +278,7 @@ class SettingsRepositoryTest {
         val providers = repository.current().providers
         assertEquals(1, providers.count { PresetProviders.hostOf(it.baseUrl) == "router.bynara.id" })
         assertEquals("mine", providers.first { PresetProviders.hostOf(it.baseUrl) == "router.bynara.id" }.id)
-        assertEquals(4, providers.size)
+        assertEquals(3, providers.size)
     }
 
     private companion object {

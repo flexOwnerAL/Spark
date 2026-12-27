@@ -22,8 +22,8 @@ android {
         applicationId = "org.emy.agent"
         minSdk = 29
         targetSdk = 36
-        versionCode = 30
-        versionName = "0.9.9-emy15"
+        versionCode = 31
+        versionName = "0.9.9-emy16"
 
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -122,6 +122,7 @@ dependencies {
     implementation(libs.dyn4j)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
 }

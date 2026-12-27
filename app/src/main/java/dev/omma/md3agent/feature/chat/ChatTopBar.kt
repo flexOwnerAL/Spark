@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +43,9 @@ import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Auto_awesome
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Edit
+import com.composables.icons.materialsymbols.rounded.Search
+import com.composables.icons.materialsymbols.rounded.Push_pin
+import com.composables.icons.materialsymbols.rounded.History
 import com.composables.icons.materialsymbols.rounded.More_vert
 import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Smart_toy
@@ -48,6 +54,7 @@ import dev.omma.md3agent.data.chat.ChatLook
 import dev.omma.md3agent.data.settings.ChatHeaderStyle
 import dev.omma.md3agent.data.settings.ContextDisplay
 import dev.omma.md3agent.data.settings.HeaderBackground
+import dev.omma.md3agent.data.settings.HeaderPart
 import dev.omma.md3agent.data.settings.HeaderTitleAlignment
 import dev.omma.md3agent.feature.home.DeleteChatsDialog
 import dev.omma.md3agent.feature.home.NameDialog
@@ -66,6 +73,9 @@ class ChatMenuActions(
     val rename: () -> Unit,
     val look: () -> Unit,
     val delete: () -> Unit,
+    val search: () -> Unit = {},
+    val togglePin: () -> Unit = {},
+    val fileChanges: () -> Unit = {},
 ) {
     companion object {
         val None = ChatMenuActions({}, {}, {}, {}, {}, {})
@@ -83,6 +93,9 @@ fun ChatTopBar(
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onLookChange: (ChatLook) -> Unit,
+    onSearch: () -> Unit = {},
+    onTogglePin: () -> Unit = {},
+    onFileChanges: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
@@ -93,6 +106,9 @@ fun ChatTopBar(
         rename = { dialog = ChatDialog.RENAME },
         look = { dialog = ChatDialog.LOOK },
         delete = { dialog = ChatDialog.DELETE },
+        search = onSearch,
+        togglePin = onTogglePin,
+        fileChanges = onFileChanges,
     )
     ChatHeaderBar(
         title = title,
@@ -180,26 +196,58 @@ internal fun ClassicChatBar(
             if (state.isStarted) {
                 StartedChatTitle(title, state, actions)
             } else {
-                Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMediumEmphasized.scaledBy(options.clampedTitleScale), color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
     val navigation: @Composable () -> Unit = { if (options.showBackButton) BackButton(onBack) }
     val actionsContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         if (state.isStarted) {
-            if (options.showContext) {
-                state.context?.let { meter ->
-                    when (state.contextDisplay) {
-                        ContextDisplay.NUMBERS -> ContextPill(meter, onClick = actions.openContext, modifier = Modifier.padding(end = 4.dp))
-                        ContextDisplay.RING -> ContextRingButton(meter, onClick = actions.openContext, modifier = Modifier.padding(end = 4.dp))
-                        ContextDisplay.MENU -> Unit
-                    }
+            // The single context toggle is ChatSettings.showContext: it gates
+            // state.context itself, so no second header gate here.
+            state.context?.let { meter ->
+                when (state.contextDisplay) {
+                    ContextDisplay.NUMBERS -> ContextPill(meter, onClick = actions.openContext, modifier = Modifier.padding(end = 4.dp))
+                    ContextDisplay.RING -> ContextRingButton(meter, onClick = actions.openContext, modifier = Modifier.padding(end = 4.dp))
+                    ContextDisplay.MENU -> Unit
                 }
             }
             if (options.showMenuButton) ChatMenu(state, actions)
         } else if (options.showModel) {
             ModelChip(family = state.modelFamily, label = state.modelLabel(), onClick = actions.pickModel, modifier = Modifier.padding(end = 8.dp))
         }
+    }
+    val order = state.layout.normalizedOrder()
+    if (order != DEFAULT_HEADER_ORDER) {
+        // Reordered parts cannot fit TopAppBar's fixed slots, so the same
+        // bar is laid out as a row in the user's order. The stock order
+        // keeps the real TopAppBar below, pixel for pixel.
+        Row(
+            barModifier
+                .fillMaxWidth()
+                .then(if (fadeBackground) Modifier else Modifier.background(container))
+                .padding(top = windowInsets.asPaddingValues().calculateTopPadding())
+                .height(CLASSIC_BAR_HEIGHT)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            order.forEach { part ->
+                when (part) {
+                    HeaderPart.BACK -> navigation()
+                    HeaderPart.MENU -> Row(verticalAlignment = Alignment.CenterVertically) { actionsContent() }
+                    HeaderPart.TITLE -> Box(
+                        Modifier.weight(1f),
+                        contentAlignment = if (options.titleAlignment == HeaderTitleAlignment.CENTER) {
+                            Alignment.Center
+                        } else {
+                            Alignment.CenterStart
+                        },
+                    ) { titleContent() }
+                }
+            }
+        }
+        return
     }
     if (options.titleAlignment == HeaderTitleAlignment.CENTER) {
         CenterAlignedTopAppBar(
@@ -239,12 +287,11 @@ private fun StartedChatTitle(title: String, state: ChatUiState, actions: ChatMen
             )
         }
         Column {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.renameOnLongPress(actions.rename))
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized.scaledBy(options.clampedTitleScale), color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.renameOnLongPress(actions.rename))
             if (options.showModel || options.showAgent || options.showProject) {
-                HeaderSubtitleLine(
-                    state.copy(headerOptions = options.copy(showContext = false)),
-                    actions,
-                )
+                // Classic shows the meter as a pill in the actions row, so
+                // the subtitle line must not repeat it.
+                HeaderSubtitleLine(state, actions, includeContext = false)
             }
         }
     }
@@ -327,6 +374,21 @@ internal fun ColumnScope.ChatMenuItems(state: ChatUiState, actions: ChatMenuActi
         onClick = { dismiss(); actions.look() },
      modifier = Modifier.morphPress(restRadius = 12.dp, pressedRadius = 4.dp, pressedScale = 0.95f),)
     DropdownMenuItem(
+        text = { Text(stringResource(R.string.chat_search_in_chat)) },
+        leadingIcon = { Icon(MaterialSymbols.Rounded.Search, contentDescription = null) },
+        onClick = { dismiss(); actions.search() },
+     modifier = Modifier.morphPress(restRadius = 12.dp, pressedRadius = 4.dp, pressedScale = 0.95f),)
+    DropdownMenuItem(
+        text = { Text(stringResource(if (state.pinnedAt == null) R.string.home_pin else R.string.home_unpin)) },
+        leadingIcon = { Icon(MaterialSymbols.Rounded.Push_pin, contentDescription = null) },
+        onClick = { dismiss(); actions.togglePin() },
+     modifier = Modifier.morphPress(restRadius = 12.dp, pressedRadius = 4.dp, pressedScale = 0.95f),)
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.chat_file_changes)) },
+        leadingIcon = { Icon(MaterialSymbols.Rounded.History, contentDescription = null) },
+        onClick = { dismiss(); actions.fileChanges() },
+     modifier = Modifier.morphPress(restRadius = 12.dp, pressedRadius = 4.dp, pressedScale = 0.95f),)
+    DropdownMenuItem(
         text = { Text(stringResource(R.string.home_delete_chat), color = MaterialTheme.colorScheme.error) },
         leadingIcon = { Icon(MaterialSymbols.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
         onClick = { dismiss(); actions.delete() },
@@ -336,3 +398,6 @@ internal fun ColumnScope.ChatMenuItems(state: ChatUiState, actions: ChatMenuActi
 private const val LABEL_SEPARATOR = " · "
 private val BADGE_SIZE = 40.dp
 private val MENU_RING_SIZE = 24.dp
+
+private val DEFAULT_HEADER_ORDER = listOf(HeaderPart.BACK, HeaderPart.TITLE, HeaderPart.MENU)
+private val CLASSIC_BAR_HEIGHT = 64.dp

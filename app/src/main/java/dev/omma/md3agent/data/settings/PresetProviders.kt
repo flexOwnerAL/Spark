@@ -114,6 +114,24 @@ object PresetProviders {
         else -> emptyList()
     }
 
+    /**
+     * Image-generation models in a provider's /models list. They are never
+     * filtered out of the catalogue or the model picker — [pickDefaultModel]
+     * only skips them when choosing the default *chat* model — and the
+     * generate_image tool uses this to find one when the user has not
+     * picked a model explicitly.
+     */
+    fun imageModels(modelIds: List<String>): List<String> =
+        modelIds.filter { id -> IMAGE_MARKERS.any { it in id.lowercase() } }
+
+    fun isImageModel(modelId: String): Boolean =
+        IMAGE_MARKERS.any { it in modelId.lowercase() }
+
+    private val IMAGE_MARKERS = listOf(
+        "image", "dall-e", "flux", "imagen", "seedream", "stable-diffusion",
+        "sdxl", "midjourney", "ideogram", "recraft", "nano-banana", "cogview",
+    )
+
     private val NON_CHAT_MARKERS = listOf(
         "image", "video", "embedding", "embed", "whisper", "tts", "stt", "audio",
         "veo", "kling", "seedance", "sora", "dall-e", "flux", "rerank", "moderation",

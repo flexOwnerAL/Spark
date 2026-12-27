@@ -22,6 +22,8 @@ import dev.omma.md3agent.tools.optionalString
 import kotlinx.serialization.json.JsonObject
 
 abstract class PhoneTool(protected val control: PhoneControl) : Tool {
+    override val exclusivePhone = true
+
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome {
         control.session.begin(context.chatId)
         arguments.optionalBoolean(RETURN_TO_CHAT)?.let(control.session::openChatWhenDone)

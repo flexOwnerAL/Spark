@@ -28,6 +28,7 @@ import com.composables.icons.materialsymbols.rounded.Forum
 import com.composables.icons.materialsymbols.rounded.Library_books
 import com.composables.icons.materialsymbols.rounded.Settings
 import dev.omma.md3agent.R
+import dev.omma.md3agent.data.settings.NavLabelStyle
 import dev.omma.md3agent.ui.theme.LayoutMotion
 
 enum class MainTab(@StringRes val label: Int, val icon: ImageVector) {
@@ -42,6 +43,7 @@ val MainNavBarClearance = 112.dp
 fun MainNavBar(
     selected: MainTab,
     expanded: Boolean,
+    navLabels: NavLabelStyle = NavLabelStyle.SELECTED,
     onSelect: (MainTab) -> Unit,
     onNewChat: () -> Unit,
     modifier: Modifier = Modifier,
@@ -56,12 +58,23 @@ fun MainNavBar(
         colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
         modifier = modifier,
     ) {
-        MainTab.entries.forEach { tab -> TabButton(tab, checked = tab == selected, onClick = { onSelect(tab) }) }
+        MainTab.entries.forEach { tab ->
+            TabButton(
+                tab,
+                checked = tab == selected,
+                showLabel = when (navLabels) {
+                    NavLabelStyle.SELECTED -> tab == selected
+                    NavLabelStyle.ALWAYS -> true
+                    NavLabelStyle.NEVER -> false
+                },
+                onClick = { onSelect(tab) },
+            )
+        }
     }
 }
 
 @Composable
-private fun TabButton(tab: MainTab, checked: Boolean, onClick: () -> Unit) {
+private fun TabButton(tab: MainTab, checked: Boolean, showLabel: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     ToggleButton(
         checked = checked,
@@ -75,7 +88,7 @@ private fun TabButton(tab: MainTab, checked: Boolean, onClick: () -> Unit) {
     ) {
         Icon(tab.icon, contentDescription = stringResource(tab.label), modifier = Modifier.size(ButtonDefaults.IconSize))
         AnimatedVisibility(
-            visible = checked,
+            visible = showLabel,
             enter = fadeIn() + expandHorizontally(LayoutMotion.settle()),
             exit = fadeOut() + shrinkHorizontally(LayoutMotion.settle()),
         ) {

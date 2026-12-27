@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -32,7 +33,43 @@ class TermuxShell(private val context: Context) : Shell {
             AccessStatus.NEEDS_PERMISSION -> error("Termux RUN_COMMAND permission is not granted to the assistant")
             else -> Unit
         }
-        return withTimeoutOrNull(timeoutMs) { awaitResult(command) } ?: ShellResult(null, "", "", timedOut = true)
+        // The command runs in its own session under a unique marker, so a
+        // Stop (or the timeout) can kill the whole group inside Termux
+        // instead of merely forgetting about it while it keeps running.
+        val marker = MARKER_PREFIX + UUID.randomUUID()
+        return try {
+            withTimeoutOrNull(timeoutMs) { awaitResult(wrap(command, marker)) }
+                ?: ShellResult(null, "", "", timedOut = true).also { killMarked(marker) }
+        } catch (e: CancellationException) {
+            killMarked(marker)
+            throw e
+        }
+    }
+
+    private fun wrap(command: String, marker: String): String {
+        val quoted = "'" + command.replace("'", "'\\''") + "'"
+        return "if command -v setsid >/dev/null 2>&1; then exec setsid bash -c $quoted $marker; " +
+            "else exec bash -c $quoted $marker; fi"
+    }
+
+    /** Fire-and-forget: ask Termux to kill the marked session group. */
+    private fun killMarked(marker: String) {
+        val suffix = marker.removePrefix(MARKER_PREFIX)
+        // The marker is assembled from parts so this kill command's own
+        // command line never contains it and pgrep cannot match itself.
+        val script = "m='$MARKER_PREFIX'; m=\"\$m$suffix\"; " +
+            "if command -v pgrep >/dev/null 2>&1; then " +
+            "for p in \$(pgrep -f \"\$m\" 2>/dev/null); do kill -TERM -- -\$p 2>/dev/null; kill -TERM \$p 2>/dev/null; done; " +
+            "sleep 1; " +
+            "for p in \$(pgrep -f \"\$m\" 2>/dev/null); do kill -KILL -- -\$p 2>/dev/null; kill -KILL \$p 2>/dev/null; done; " +
+            "else pkill -TERM -f \"\$m\" 2>/dev/null; fi"
+        runCatching {
+            try {
+                context.startService(runIntent(script, null))
+            } catch (e: IllegalStateException) {
+                context.startForegroundService(runIntent(script, null))
+            }
+        }
     }
 
     private suspend fun awaitResult(command: String): ShellResult = withContext(Dispatchers.Main) {
@@ -64,13 +101,13 @@ class TermuxShell(private val context: Context) : Shell {
         }
     }
 
-    private fun runIntent(command: String, callback: PendingIntent) = Intent(ACTION_RUN_COMMAND)
+    private fun runIntent(command: String, callback: PendingIntent?) = Intent(ACTION_RUN_COMMAND)
         .setClassName(PACKAGE, RUN_COMMAND_SERVICE)
         .putExtra(EXTRA_PATH, BASH)
         .putExtra(EXTRA_ARGUMENTS, arrayOf("-c", command))
         .putExtra(EXTRA_WORKDIR, HOME)
         .putExtra(EXTRA_BACKGROUND, true)
-        .putExtra(EXTRA_PENDING_INTENT, callback)
+        .apply { callback?.let { putExtra(EXTRA_PENDING_INTENT, it) } }
 
     private fun parseResult(bundle: Bundle?): ShellResult {
         if (bundle == null) return ShellResult(null, "", "Termux returned no result")
@@ -109,6 +146,7 @@ class TermuxShell(private val context: Context) : Shell {
         private const val RESULT_ERR = "err"
         private const val RESULT_ERRMSG = "errmsg"
         private const val RESULT_OK = -1
+        private const val MARKER_PREFIX = "spark-shell-"
         private const val BASH = "/data/data/com.termux/files/usr/bin/bash"
         private const val HOME = "/data/data/com.termux/files/home"
     }

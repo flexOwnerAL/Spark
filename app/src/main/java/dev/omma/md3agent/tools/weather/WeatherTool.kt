@@ -27,6 +27,9 @@ class WeatherTool(private val httpClients: HttpClientProvider) : Tool {
     override val cacheTtlMs = CACHE_TTL_MS
     override val timeoutMs = TIMEOUT_MS
 
+    override fun cacheKey(arguments: JsonObject, settings: ToolSettings): String =
+        "${settings.weather.forecastUrl}\n${settings.weather.geocodingUrl}\n$arguments"
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Current weather and daily forecast for a place.",

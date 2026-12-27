@@ -2,6 +2,7 @@ package dev.omma.md3agent.ui.navigation
 
 enum class LaunchTarget {
     NEW_CHAT,
+    SEARCH,
     FILES,
     SETTINGS;
 

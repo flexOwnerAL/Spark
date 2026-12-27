@@ -4,7 +4,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class InterfaceSettings(
-    val haptics: Boolean = true,
+    /** Off by default: vibration startles some users; opt-in in Appearance. */
+    val haptics: Boolean = false,
     val hapticStrength: Float = DEFAULT_HAPTIC_STRENGTH,
     val swipeRight: SwipeAction = SwipeAction.TRASH,
     val swipeLeft: SwipeAction = SwipeAction.ARCHIVE,
@@ -23,6 +24,8 @@ data class InterfaceSettings(
     val uiTextScale: Float = 1f,
     /** Expressive (springy M3E) or standard Material motion. */
     val motionStyle: MotionStyle = MotionStyle.EXPRESSIVE,
+    /** Bottom navigation labels: selected tab only (stock), always, or never. */
+    val navLabels: NavLabelStyle = NavLabelStyle.SELECTED,
 ) {
     val activeCustomTheme: CustomTheme?
         get() = customThemes.firstOrNull { it.id == activeCustomThemeId }
@@ -96,3 +99,6 @@ enum class ThemeAccent {
     RED, CORAL, AMBER, LIME, MINT, CYAN, INDIGO, FUCHSIA, BROWN, SLATE,
     LAVENDER, PEACH, OLIVE, NAVY, ROSE, GOLD,
 }
+
+@Serializable
+enum class NavLabelStyle { SELECTED, ALWAYS, NEVER }

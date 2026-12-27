@@ -162,7 +162,7 @@ fun NameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
+    var value by androidx.compose.runtime.saveable.rememberSaveable(initial) { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
     val submit = { if (value.text.isNotBlank()) onConfirm(value.text.trim()) }
     LaunchedEffect(Unit) { focus.requestFocus() }

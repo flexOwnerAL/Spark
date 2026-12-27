@@ -61,6 +61,9 @@ import dev.omma.md3agent.data.settings.InterfaceSettings
 import dev.omma.md3agent.data.settings.ThemeMode
 import dev.omma.md3agent.feature.chat.AssistantReply
 import dev.omma.md3agent.feature.chat.ChatHeaderBar
+import dev.omma.md3agent.feature.chat.ChatInput
+import dev.omma.md3agent.feature.chat.DictationControls
+import dev.omma.md3agent.voice.DictationState
 import dev.omma.md3agent.feature.chat.ChatItem
 import dev.omma.md3agent.feature.chat.ChatMenuActions
 import dev.omma.md3agent.feature.chat.ChatUiState
@@ -250,8 +253,8 @@ private fun FloatingChangePreview(
                     IconButton(
                         onClick = { state.visible = false },
                         shapes = IconButtonDefaults.shapes(),
-                        modifier = Modifier.size(32.dp)
-                            .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.90f),
+                        modifier = Modifier.size(48.dp)
+                            .morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f),
                     ) {
                         Icon(
                             MaterialSymbols.Rounded.Close,
@@ -327,6 +330,7 @@ private fun MiniChat(
         contextDisplay = chat.contextDisplay,
         appearance = appearance,
         layout = chat.layout,
+        composer = chat.composer,
     )
     val typography = typography ?: MaterialTheme.typography
     val shapes = shapes ?: MaterialTheme.shapes
@@ -408,6 +412,18 @@ private fun MiniChat(
                             )
                             }
                         }
+                        ChatInput(
+                            text = "",
+                            onTextChange = {},
+                            isStreaming = false,
+                            canSend = false,
+                            onSend = {},
+                            onStop = {},
+                            onAttach = {},
+                            dictation = DictationControls(DictationState.Idle, {}, {}, {}, {}),
+                            composer = chat.composer,
+                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                        )
                     }
                 }
             }
@@ -462,6 +478,9 @@ private fun describeInterfaceChange(before: InterfaceSettings, after: InterfaceS
     }
     if (before.motionStyle != after.motionStyle) {
         labels += stringResource(R.string.change_motion)
+    }
+    if (before.navLabels != after.navLabels) {
+        labels += stringResource(R.string.appearance_nav_labels)
     }
     if (before.swipeRight != after.swipeRight || before.swipeLeft != after.swipeLeft) {
         labels += stringResource(R.string.change_swipe)
@@ -535,11 +554,7 @@ private fun describeChatChange(before: ChatSettings, after: ChatSettings): List<
     add(before.showContext != after.showContext, stringResource(R.string.chat_settings_show_context))
     add(before.autoTitle != after.autoTitle, stringResource(R.string.chat_settings_auto_title))
     add(before.autoRetry != after.autoRetry, stringResource(R.string.chat_settings_auto_retry))
-    add(
-        before.customPromptTemplates != after.customPromptTemplates ||
-            before.hiddenBuiltInTemplates != after.hiddenBuiltInTemplates,
-        stringResource(R.string.prompt_templates_title),
-    )
+    add(before.composer != after.composer, stringResource(R.string.chat_settings_section_input))
     add(before.gestures != after.gestures, stringResource(R.string.settings_gestures))
     add(before.exportFormat != after.exportFormat, stringResource(R.string.settings_export))
     return labels.ifEmpty { listOf(stringResource(R.string.change_generic)) }

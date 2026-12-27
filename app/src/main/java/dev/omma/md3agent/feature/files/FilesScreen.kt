@@ -42,6 +42,7 @@ import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Folder
 import com.composables.icons.materialsymbols.rounded.Select_all
+import com.composables.icons.materialsymbols.rounded.Search
 import com.composables.icons.materialsymbols.rounded.Share
 import com.composables.icons.materialsymbols.rounded.Smart_toy
 import dev.omma.md3agent.R
@@ -56,11 +57,22 @@ import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.ShapeBadge
 import dev.omma.md3agent.ui.components.appViewModel
 import dev.omma.md3agent.ui.components.groupedListColors
+import dev.omma.md3agent.ui.files.openFile
 import dev.omma.md3agent.ui.files.shareFiles
 
 @Composable
-fun FilesScreen(onOpenFolder: (LibraryRoot) -> Unit, onOpenMedia: () -> Unit) {
+fun FilesScreen(
+    onOpenFolder: (LibraryRoot) -> Unit,
+    onOpenMedia: () -> Unit,
+    onOpenLocation: (dev.omma.md3agent.data.files.LibraryLocation) -> Unit = { onOpenFolder(it.root) },
+) {
     val viewModel = appViewModel(key = "files-media") { MediaViewModel(it.library) }
+    val searchModel = appViewModel(key = "files-search") { FilesSearchViewModel(it.library) }
+    val searchQuery by searchModel.query.collectAsStateWithLifecycle()
+    val searchHits by searchModel.hits.collectAsStateWithLifecycle()
+    val deleted by viewModel.deleted.collectAsStateWithLifecycle()
+    val snackbarHost = remember { androidx.compose.material3.SnackbarHostState() }
+    UndoDeleteEffect(deleted, snackbarHost, viewModel::undoDelete, viewModel::consumeDeleted)
     val media by viewModel.media.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val selecting = selection.isNotEmpty()
@@ -95,6 +107,7 @@ fun FilesScreen(onOpenFolder: (LibraryRoot) -> Unit, onOpenMedia: () -> Unit) {
                     scrollBehavior = topBarScroll,
                 )
             },
+            snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHost, Modifier.padding(bottom = MainNavBarClearance)) },
         ) { padding ->
             val listState = rememberLazyListState()
             ScrollToTopOnReselect(MainTab.FILES, listState)
@@ -104,6 +117,44 @@ fun FilesScreen(onOpenFolder: (LibraryRoot) -> Unit, onOpenMedia: () -> Unit) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = MainNavBarClearance),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
+                item(key = "search") {
+                    FilesSearchField(searchQuery, searchModel::setQuery)
+                }
+                if (searchHits != null) {
+                    if (searchHits!!.isEmpty()) {
+                        item(key = "search-empty") {
+                            Text(
+                                stringResource(R.string.files_search_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                            )
+                        }
+                    }
+                    itemsIndexed(searchHits!!, key = { _, hit -> "hit-${hit.location.root}-${hit.location.segments.joinToString("/")}-${hit.entry.name}" }) { index, hit ->
+                        SegmentedListItem(
+                            onClick = {
+                                when (hit.entry.kind) {
+                                    dev.omma.md3agent.data.files.EntryKind.FOLDER -> onOpenLocation(hit.location.child(hit.entry.name))
+                                    else -> hit.entry.file?.let(context::openFile)
+                                }
+                            },
+                            shapes = ListItemDefaults.segmentedShapes(index = index, count = searchHits!!.size),
+                            colors = groupedListColors(),
+                            leadingContent = { EntryIcon(hit.entry, selected = false) },
+                            supportingContent = {
+                                Text(
+                                    hit.snippet ?: (hit.location.segments.joinToString(" / ").ifEmpty { stringResource(hit.location.root.title) }),
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            },
+                            modifier = Modifier.animateItem(),
+                        ) {
+                            Text(hit.entry.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+                        }
+                    }
+                } else {
                 item(key = "media-header") {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         SectionHeader(stringResource(R.string.files_media), Modifier.weight(1f), topPadding = 8.dp)
@@ -117,6 +168,7 @@ fun FilesScreen(onOpenFolder: (LibraryRoot) -> Unit, onOpenMedia: () -> Unit) {
                 }
                 item(key = "agent") {
                     RootRow(MaterialSymbols.Rounded.Smart_toy, R.string.files_root_agent, R.string.files_root_agent_summary, index = 1) { onOpenFolder(LibraryRoot.AGENT) }
+                }
                 }
             }
         }
@@ -172,3 +224,26 @@ private fun RootRow(icon: ImageVector, title: Int, summary: Int, index: Int, onC
 private const val STRIP_SIZE = 15
 private const val ROOT_COUNT = 2
 private val THUMB_SIZE = 96.dp
+
+
+@Composable
+private fun FilesSearchField(query: String, onQueryChange: (String) -> Unit) {
+    androidx.compose.material3.OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text(stringResource(R.string.files_search_hint)) },
+        leadingIcon = { androidx.compose.material3.Icon(MaterialSymbols.Rounded.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                androidx.compose.material3.IconButton(onClick = { onQueryChange("") }) {
+                    androidx.compose.material3.Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.files_search_clear))
+                }
+            }
+        } else {
+            null
+        },
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    )
+}

@@ -31,7 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -41,6 +43,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +93,7 @@ import dev.omma.md3agent.ui.avatar.ProvideAgentLook
 import dev.omma.md3agent.ui.avatar.TypingAttention
 import dev.omma.md3agent.ui.avatar.knockoutArea
 import dev.omma.md3agent.ui.avatar.knockoutObstacle
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -108,6 +113,23 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
         viewModel.saveDraft(text)
     }
     var pickingModel by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchIndex by rememberSaveable { mutableStateOf(0) }
+    var searchNonce by rememberSaveable { mutableStateOf(0) }
+    var showingChanges by rememberSaveable { mutableStateOf(false) }
+    val searchMatches = remember(state.messages, searchQuery, searching) {
+        if (searching) InChatSearch.matches(state.messages, searchQuery) else emptyList()
+    }
+    val searchCurrent = if (searchMatches.isEmpty()) -1 else searchIndex.coerceIn(0, searchMatches.lastIndex)
+    val deletedMessage by viewModel.deletedMessages.collectAsStateWithLifecycle()
+    val undoLabel = stringResource(R.string.home_undo)
+    val deletedLabel = stringResource(R.string.chat_message_deleted)
+    LaunchedEffect(deletedMessage) {
+        if (deletedMessage == null) return@LaunchedEffect
+        val result = snackbarHost.showSnackbar(deletedLabel, actionLabel = undoLabel, duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) viewModel.undoDeleteMessage() else viewModel.consumeDeletedMessage()
+    }
     var jailbreaking by rememberSaveable { mutableStateOf(false) }
     var showingContext by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -222,6 +244,10 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
         )
     }
 
+    if (showingChanges) {
+        state.chatId?.let { FileChangesSheet(chatId = it, onDismiss = { showingChanges = false }) }
+    }
+
     val contextMeter = state.context
     if (showingContext && contextMeter != null) {
         ContextSheet(contextMeter, load = viewModel::contextBreakdown, onChangeLimit = viewModel::setContextWindow, onDismiss = { showingContext = false })
@@ -246,6 +272,9 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                         onRename = viewModel::rename,
                         onDelete = { viewModel.delete(); onBack() },
                         onLookChange = viewModel::setLook,
+                        onSearch = { searching = true },
+                        onTogglePin = viewModel::togglePin,
+                        onFileChanges = { showingChanges = true },
                         modifier = barModifier.graphicsLayer {
                             scaleX = state.layout.headerScale; scaleY = state.layout.headerScale
                             translationX = state.layout.headerOffsetXDp.dp.toPx()
@@ -290,6 +319,10 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                 onEdit = startEdit.takeUnless { state.isStreaming },
                                 onSelectVersion = selectVersion.takeUnless { state.isStreaming },
                                 onFork = { reply -> viewModel.fork(reply, forkTitle, onOpenChat) },
+                                onDeleteMessage = viewModel::deleteMessage.takeUnless { state.isStreaming },
+                                highlightItemId = searchMatches.getOrNull(searchCurrent),
+                                scrollRequest = searchMatches.getOrNull(searchCurrent)?.let { it to searchNonce },
+                                windowKey = state.chatId,
                             )
                           }
                         }
@@ -316,15 +349,31 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                             .composerScrim()
                             .navigationBarsPadding()
                             .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
+                        if (searching) {
+                            ChatSearchBar(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it; searchIndex = 0; searchNonce++ },
+                                current = searchCurrent,
+                                count = searchMatches.size,
+                                onPrevious = {
+                                    searchIndex = InChatSearch.previous(searchCurrent, searchMatches.size).coerceAtLeast(0)
+                                    searchNonce++
+                                },
+                                onNext = {
+                                    searchIndex = InChatSearch.next(searchCurrent, searchMatches.size).coerceAtLeast(0)
+                                    searchNonce++
+                                },
+                                onClose = { searching = false; searchQuery = "" },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                                    .padding(start = 12.dp, end = 12.dp, bottom = composerHeight + COMPOSER_GAP + 8.dp),
+                            )
+                        }
                         val asked = prompt
                         if (asked != null) {
                             PromptPanel(asked, onAnswer = { viewModel.answerPrompt(asked, it) }, modifier = composerModifier)
                         } else {
                             Column(composerModifier) {
                                 if (editingId != null) EditBanner(onCancel = finishEdit)
-                                // Quick-action chips above the composer were removed
-                                // at the user's request; prompt templates themselves
-                                // stay in settings.
                                 ChatInput(
                                     text = input,
                                     onTextChange = updateInput,
@@ -350,6 +399,7 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                     onRemoveAttachment = viewModel::removeAttachment,
                                     onPasteImages = viewModel::attach,
                                     dictation = dictation,
+                                    composer = state.composer,
                                     focusRequester = composerFocus,
                                     onLetterTyped = typingAttention::onLetter,
                                 )
@@ -398,6 +448,13 @@ fun MessageList(
     onEdit: ((ChatItem.User) -> Unit)? = null,
     onSelectVersion: ((String) -> Unit)? = null,
     onFork: ((ChatItem.Reply) -> Unit)? = null,
+    onDeleteMessage: ((ChatItem) -> Unit)? = null,
+    /** Item to keep highlighted (current in-chat search match). */
+    highlightItemId: String? = null,
+    /** (itemId, nonce): scroll to the item whenever the nonce changes. */
+    scrollRequest: Pair<String, Int>? = null,
+    /** Resets the pagination window when the chat changes. */
+    windowKey: String? = null,
 ) {
     val handoffTargetId = if (avatarHandoff?.isActive == true) messages.firstOrNull { it is ChatItem.Reply }?.id else null
     val newestId = messages.lastOrNull()?.id
@@ -410,6 +467,26 @@ fun MessageList(
     var flashing by remember { mutableStateOf<String?>(null) }
     var versionJump by remember { mutableStateOf<VersionJump?>(null) }
     val flashColor = MaterialTheme.colorScheme.primaryContainer
+    // Pagination window: only the newest WINDOW_PAGE items are handed to the
+    // LazyColumn; scrolling towards the top (the end of the reversed list)
+    // grows the window. Long chats no longer compose/measure their whole
+    // history, and streaming updates touch a bounded list.
+    var visibleCount by rememberSaveable(windowKey) { mutableStateOf(WINDOW_PAGE) }
+    val shown = remember(messages, visibleCount) { messages.asReversed().take(visibleCount) }
+    val currentMessages by rememberUpdatedState(messages)
+    LaunchedEffect(listState, shown.size, messages.size) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            .collect { lastVisible ->
+                if (lastVisible >= shown.size - WINDOW_PREFETCH && shown.size < currentMessages.size) {
+                    visibleCount += WINDOW_PAGE
+                }
+            }
+    }
+    fun ensureVisible(itemId: String): Int {
+        val index = currentMessages.asReversed().indexOfFirst { it.id == itemId }
+        if (index >= visibleCount) visibleCount = index + WINDOW_PAGE
+        return index
+    }
     LaunchedEffect(messages, versionJump) {
         val jump = versionJump ?: return@LaunchedEffect
         val index = messages.asReversed().indexOfFirst { it.id == jump.targetId }
@@ -418,10 +495,26 @@ fun MessageList(
             versionJump = null
         }
     }
+    LaunchedEffect(scrollRequest) {
+        val target = scrollRequest?.first ?: return@LaunchedEffect
+        val index = ensureVisible(target)
+        if (index >= 0) {
+            // The pagination window may need a frame to grow first.
+            kotlinx.coroutines.withTimeoutOrNull(SCROLL_WAIT_MS) {
+                snapshotFlow { listState.layoutInfo.totalItemsCount }
+                    .first { it > index }
+            }
+            listState.animateScrollToItem(index)
+        }
+    }
     LaunchedEffect(focusItemId) {
         val target = focusItemId ?: return@LaunchedEffect
-        val index = messages.asReversed().indexOfFirst { it.id == target }
+        val index = ensureVisible(target)
         if (index >= 0) {
+            kotlinx.coroutines.withTimeoutOrNull(SCROLL_WAIT_MS) {
+                snapshotFlow { listState.layoutInfo.totalItemsCount }
+                    .first { it > index }
+            }
             listState.animateScrollToItem(index)
             flashing = target
             flash.snapTo(1f)
@@ -439,7 +532,7 @@ fun MessageList(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(appearance.scaledMessageGap, Alignment.Bottom),
         ) {
-            items(messages.asReversed(), key = { it.id }) { item ->
+            items(shown, key = { it.id }, contentType = { if (it is ChatItem.User) 0 else 1 }) { item ->
                 val keepingPlace = remember(anchor, item.id) { anchor.keepingPlace(item.id) }
                 val placed = Modifier
                     .animateItem(
@@ -454,12 +547,14 @@ fun MessageList(
                     .then(anchor.shifted)
                     .then(if (item.id == newestId) keepingPlace else Modifier)
                     .then(
-                        if (item.id == flashing) {
-                            Modifier.drawBehind {
+                        when {
+                            item.id == flashing -> Modifier.drawBehind {
                                 drawRoundRect(flashColor.copy(alpha = flash.value), cornerRadius = CornerRadius(FOCUS_CORNER.toPx()))
                             }
-                        } else {
-                            Modifier
+                            item.id == highlightItemId -> Modifier.drawBehind {
+                                drawRoundRect(flashColor.copy(alpha = SEARCH_HIGHLIGHT_ALPHA), cornerRadius = CornerRadius(FOCUS_CORNER.toPx()))
+                            }
+                            else -> Modifier
                         },
                     )
                 Box(placed.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -468,31 +563,55 @@ fun MessageList(
                         .then(appearance.columnWidth.maxWidth?.let { Modifier.widthIn(max = it) } ?: Modifier)
                         .fillMaxWidth(),
                 ) {
+                // Lambdas are remembered per item id (reading the latest item
+                // and callbacks through updated state), so a streaming token
+                // does not hand every visible message a fresh lambda and
+                // force it to recompose.
+                val currentItem by rememberUpdatedState(item)
+                val currentCallbacks by rememberUpdatedState(
+                    ItemCallbacks(onRegenerate, onToggleSpeech, onFork, onDeleteMessage, onSelectVersion),
+                )
+                val regenerate = remember(item.id) { { (currentItem as? ChatItem.Reply)?.let(currentCallbacks.onRegenerate); Unit } }
+                val toggleSpeech = remember(item.id) { { (currentItem as? ChatItem.Reply)?.let(currentCallbacks.onToggleSpeech); Unit } }
+                val fork = remember(item.id) {
+                    if (onFork == null) null else ({ (currentItem as? ChatItem.Reply)?.let { currentCallbacks.onFork?.invoke(it) }; Unit })
+                }
+                val deleteItem = remember(item.id) {
+                    if (onDeleteMessage == null) null else ({ currentCallbacks.onDeleteMessage?.invoke(currentItem); Unit })
+                }
+                val selectVersion = remember(item.id, listState) {
+                    if (onSelectVersion == null) {
+                        null
+                    } else {
+                        { target: String ->
+                            versionJump = listState.versionJump(from = item.id, target = target)
+                            currentCallbacks.onSelectVersion?.invoke(target)
+                            Unit
+                        }
+                    }
+                }
                 when (item) {
                     is ChatItem.User -> UserMessage(
                         item,
                         Modifier.sentEntrance(sendEntrance, item.id == newestUserId, item.id),
                         onEdit = onEdit,
-                        onSelectVersion = onSelectVersion?.let { select ->
-                            { target ->
-                                versionJump = listState.versionJump(from = item.id, target = target)
-                                select(target)
-                            }
-                        },
+                        onSelectVersion = selectVersion,
+                        onDelete = deleteItem,
                     )
                     is ChatItem.Reply -> AssistantReply(
                         item,
                         showUsage = showUsage,
                         typing = typing,
                         isSpeaking = item.id == speakingId,
-                        onRegenerate = { onRegenerate(item) },
+                        onRegenerate = regenerate,
                         onContinue = onContinue,
-                        onToggleSpeech = { onToggleSpeech(item) },
+                        onToggleSpeech = toggleSpeech,
                         onSend = onSend,
                         onApproval = onApproval,
                         modifier = Modifier,
                         avatarHandoff = avatarHandoff.takeIf { item.id == handoffTargetId },
-                        onFork = onFork?.let { fork -> { fork(item) } },
+                        onFork = fork,
+                        onDelete = deleteItem,
                     )
                 }
                 }
@@ -587,6 +706,18 @@ private val COMPOSER_SCRIM_FADE = 40.dp
 private const val COMPOSER_SCRIM_MID_ALPHA = 0.32f
 private const val COMPOSER_SCRIM_BOTTOM_ALPHA = 0.66f
 private const val FOCUS_FLASH_MS = 1_600
+private const val WINDOW_PAGE = 80
+private const val SCROLL_WAIT_MS = 1_000L
+private const val WINDOW_PREFETCH = 12
+private const val SEARCH_HIGHLIGHT_ALPHA = 0.55f
+
+private class ItemCallbacks(
+    val onRegenerate: (ChatItem.Reply) -> Unit,
+    val onToggleSpeech: (ChatItem.Reply) -> Unit,
+    val onFork: ((ChatItem.Reply) -> Unit)?,
+    val onDeleteMessage: ((ChatItem) -> Unit)?,
+    val onSelectVersion: ((String) -> Unit)?,
+)
 private const val MESSAGE_ENTER_MS = 260
 private val FOCUS_CORNER = 20.dp
 private val SCROLL_BUTTON_MARGIN = 12.dp

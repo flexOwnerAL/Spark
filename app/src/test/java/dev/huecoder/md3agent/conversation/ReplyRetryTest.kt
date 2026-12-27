@@ -39,14 +39,45 @@ class ReplyRetryTest {
 
     @Test
     fun `a spent quota or a rejected request stops at once`() {
-        listOf(400, 401, 402, 403, 404, 413, 422, 429).forEach { code -> assertNull("HTTP $code", ReplyRetry.plan(http(code), 1)) }
+        listOf(400, 401, 402, 403, 404, 413, 422).forEach { code -> assertNull("HTTP $code", ReplyRetry.plan(http(code), 1)) }
+        assertNull(ReplyRetry.plan(http(429, "HTTP 429: insufficient_quota"), 1))
+        assertNull(ReplyRetry.plan(http(400, "HTTP 400: context_length_exceeded"), 1))
+    }
+
+    @Test
+    fun `rate limiting retries and honours Retry-After`() {
+        val limited = ProviderException.Http(429, "HTTP 429: slow down", retryAfterMs = 30_000)
+        assertEquals(30_000L, ReplyRetry.plan(limited, 1)?.delayMs)
+        assertNotNull(ReplyRetry.plan(limited, 5))
+        assertNull(ReplyRetry.plan(limited, 6))
+        assertNotNull(ReplyRetry.plan(http(0, "rate limit reached"), 1))
+    }
+
+    @Test
+    fun `truncated and empty answers retry a few times, filtered never`() {
+        assertNotNull(ReplyRetry.plan(ProviderException.Truncated("cut"), 5))
+        assertNull(ReplyRetry.plan(ProviderException.Truncated("cut"), 6))
+        assertNotNull(ReplyRetry.plan(ProviderException.EmptyResponse(), 3))
+        assertNull(ReplyRetry.plan(ProviderException.Filtered("SAFETY"), 1))
+    }
+
+    @Test
+    fun `provider errors read as human sentences in both languages`() {
+        val ru = ReplyErrors.encode(http(401, "HTTP 401: bad key"), "ru")
+        assertTrue(ru.contains("ключ") && ru.contains("bad key"))
+        val en = ReplyErrors.encode(http(503, "HTTP 503: overloaded"), "en")
+        assertTrue(en.contains("server error") && en.contains("overloaded"))
+        val limited = ReplyErrors.encode(
+            ProviderException.Http(429, "HTTP 429: slow down", retryAfterMs = 12_000), "en",
+        )
+        assertTrue(limited.contains("12 s"))
     }
 
     @Test
     fun `errors reported inside the stream follow their wording`() {
         assertNotNull(ReplyRetry.plan(http(0, "overloaded_error: Overloaded"), 1))
         assertNull(ReplyRetry.plan(http(0, "You exceeded your current quota"), 1))
-        assertNull(ReplyRetry.plan(http(0, "Overloaded, rate limit reached"), 1))
+        assertNotNull(ReplyRetry.plan(http(0, "Overloaded, rate limit reached"), 1))
         assertNull(ReplyRetry.plan(http(0, "Blocked by Gemini: SAFETY"), 1))
     }
 

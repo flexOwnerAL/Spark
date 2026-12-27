@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,16 +88,21 @@ fun ProjectEditorSheet(
     onAddFile: (name: String, content: String) -> Unit,
     onDeleteFile: (ProjectFileEntity) -> Unit,
     onDismiss: () -> Unit,
+    onRestoreFile: (ProjectFileEntity) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(project?.name.orEmpty()) }
-    var instructions by remember { mutableStateOf(project?.instructions.orEmpty()) }
-    var look by remember { mutableStateOf(project?.look ?: FolderLook.Default) }
+    var name by rememberSaveable(project?.id) { mutableStateOf(project?.name.orEmpty()) }
+    var instructions by rememberSaveable(project?.id) { mutableStateOf(project?.instructions.orEmpty()) }
+    var glyphKey by rememberSaveable(project?.id) { mutableStateOf(project?.look?.glyph?.key) }
+    var tintKey by rememberSaveable(project?.id) { mutableStateOf((project?.look ?: FolderLook.Default).tint.key) }
+    val look = FolderLook.of(glyphKey, tintKey)
     var staged by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var noteName by remember { mutableStateOf("") }
-    var noteText by remember { mutableStateOf("") }
-    var addingNote by remember { mutableStateOf(false) }
+    var noteName by rememberSaveable(project?.id) { mutableStateOf("") }
+    var noteText by rememberSaveable(project?.id) { mutableStateOf("") }
+    var addingNote by rememberSaveable(project?.id) { mutableStateOf(false) }
+    var lastDeletedFile by remember { mutableStateOf<ProjectFileEntity?>(null) }
+    var lastDeletedStaged by remember { mutableStateOf<Pair<String, String>?>(null) }
     var fileError by remember { mutableStateOf(false) }
     val addFileInteractions = remember { MutableInteractionSource() }
     val addNoteInteractions = remember { MutableInteractionSource() }
@@ -172,10 +178,32 @@ fun ProjectEditorSheet(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
             existingFiles.forEach { file ->
-                ProjectFileRow(file.name, file.content.length) { onDeleteFile(file) }
+                ProjectFileRow(file.name, file.content.length) {
+                    lastDeletedFile = file
+                    onDeleteFile(file)
+                }
             }
             staged.forEachIndexed { index, (fileName, content) ->
-                ProjectFileRow(fileName, content.length) { staged = staged.filterIndexed { i, _ -> i != index } }
+                ProjectFileRow(fileName, content.length) {
+                    lastDeletedStaged = fileName to content
+                    staged = staged.filterIndexed { i, _ -> i != index }
+                }
+            }
+            (lastDeletedFile?.name ?: lastDeletedStaged?.first)?.let { deletedName ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.home_project_file_deleted, deletedName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = {
+                        lastDeletedFile?.let(onRestoreFile)
+                        lastDeletedStaged?.let { staged = staged + it }
+                        lastDeletedFile = null
+                        lastDeletedStaged = null
+                    }) { Text(stringResource(R.string.home_undo)) }
+                }
             }
             if (fileError) {
                 Text(
@@ -256,9 +284,9 @@ fun ProjectEditorSheet(
                 }
             }
             SectionHeader(stringResource(R.string.chat_look_icon))
-            GlyphGrid(look.glyph) { look = look.copy(glyph = it) }
+            GlyphGrid(look.glyph) { glyphKey = it?.key }
             SectionHeader(stringResource(R.string.chat_look_color))
-            TintGrid(look.tint, look.icon) { look = look.copy(tint = it) }
+            TintGrid(look.tint, look.icon) { tintKey = it.key }
             Button(
                 onClick = { if (name.isNotBlank()) onSave(name.trim(), instructions.trim(), look, staged) },
                 enabled = name.isNotBlank(),

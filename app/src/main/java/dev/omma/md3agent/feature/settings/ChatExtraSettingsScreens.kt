@@ -176,6 +176,8 @@ fun ExportSettingsScreen(onBack: () -> Unit) {
             }
             SectionCaption(stringResource(R.string.export_hint))
 
+            BackupSection()
+
             SectionHeader(stringResource(R.string.export_section_chats))
             if (chats.isEmpty()) {
                 Text(
@@ -225,8 +227,8 @@ fun ExportSettingsScreen(onBack: () -> Unit) {
                                             }
                                         },
                                         shapes = IconButtonDefaults.shapes(),
-                                        modifier = Modifier.size(40.dp)
-                                            .morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.90f),
+                                        modifier = Modifier.size(48.dp)
+                                            .morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f),
                                     ) {
                                         Icon(
                                             MaterialSymbols.Rounded.File_save,

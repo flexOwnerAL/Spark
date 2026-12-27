@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Auto_awesome
-import com.composables.icons.materialsymbols.rounded.Bolt
 import com.composables.icons.materialsymbols.rounded.Chat
 import com.composables.icons.materialsymbols.rounded.Download
 import com.composables.icons.materialsymbols.rounded.Dns
@@ -51,7 +50,6 @@ enum class SettingsPage(
     EXPORT(MaterialSymbols.Rounded.Download, R.string.settings_export, SettingsSection.CHAT),
     VOICE(MaterialSymbols.Rounded.Mic, R.string.settings_voice, SettingsSection.CHAT),
     TOOLS(MaterialSymbols.Rounded.Handyman, R.string.settings_tools, SettingsSection.CAPABILITIES),
-    TEMPLATES(MaterialSymbols.Rounded.Bolt, R.string.settings_templates, SettingsSection.CAPABILITIES),
     TOOL_PRESETS(MaterialSymbols.Rounded.Shield_lock, R.string.settings_tool_presets, SettingsSection.CAPABILITIES),
     MCP(MaterialSymbols.Rounded.Extension, R.string.settings_mcp, SettingsSection.CAPABILITIES, { it.mcp }),
     PLUGINS(MaterialSymbols.Rounded.Extension, R.string.settings_plugins, SettingsSection.CAPABILITIES),

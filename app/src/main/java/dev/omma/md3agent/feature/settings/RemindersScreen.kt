@@ -29,6 +29,7 @@ import androidx.lifecycle.viewModelScope
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Notifications_active
+import com.composables.icons.materialsymbols.rounded.Schedule
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.db.ReminderEntity
 import dev.omma.md3agent.data.reminders.ReminderRepository
@@ -61,7 +62,7 @@ class RemindersViewModel(private val reminders: ReminderRepository) : ViewModel(
 }
 
 @Composable
-fun RemindersScreen(onBack: () -> Unit) {
+fun RemindersScreen(onBack: () -> Unit, onOpenScheduled: () -> Unit = {}) {
     val viewModel = appViewModel { RemindersViewModel(it.reminders) }
     val upcoming by viewModel.upcoming.collectAsStateWithLifecycle()
 
@@ -73,6 +74,15 @@ fun RemindersScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
             item { Hint(stringResource(R.string.reminders_hint)) }
+            item {
+                SegmentedListItem(
+                    onClick = onOpenScheduled,
+                    shapes = ListItemDefaults.segmentedShapes(0, 1),
+                    colors = groupedListColors(),
+                    leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Schedule) },
+                    supportingContent = { Text("Агент сам выполняет промпт по расписанию и присылает ответ") },
+                ) { Text("Задачи по расписанию") }
+            }
             if (!viewModel.canNotify) item { Hint(stringResource(R.string.reminders_notifications_off), isWarning = true) }
             if (list.isEmpty()) item { Hint(stringResource(R.string.reminders_empty)) }
             itemsIndexed(list, key = { _, reminder -> reminder.id }) { index, reminder ->

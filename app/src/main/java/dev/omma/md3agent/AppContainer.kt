@@ -25,6 +25,10 @@ import dev.omma.md3agent.tools.chats.ReadChatTool
 import dev.omma.md3agent.tools.chats.SearchMessagesTool
 import dev.omma.md3agent.data.updates.UpdateChecker
 import dev.omma.md3agent.data.updates.UpdateInstallController
+import dev.omma.md3agent.data.changes.ChangeRollback
+import dev.omma.md3agent.data.changes.FileHistory
+import dev.omma.md3agent.data.changes.FileSnapshots
+import dev.omma.md3agent.data.changes.RevisionBlobs
 import dev.omma.md3agent.data.chat.ChatRepository
 import dev.omma.md3agent.data.db.AppDatabase
 import dev.omma.md3agent.data.memory.MemoryStore
@@ -81,6 +85,15 @@ import dev.omma.md3agent.tools.reminders.CancelReminderTool
 import dev.omma.md3agent.tools.reminders.ListRemindersTool
 import dev.omma.md3agent.tools.reminders.SetAlarmTool
 import dev.omma.md3agent.tools.reminders.SetReminderTool
+import dev.omma.md3agent.data.backup.BackupManager
+import dev.omma.md3agent.data.images.ImageGenerationClient
+import dev.omma.md3agent.data.scheduled.ScheduledTaskRepository
+import dev.omma.md3agent.system.scheduled.ScheduledAlarms
+import dev.omma.md3agent.system.scheduled.ScheduledTaskExecutor
+import dev.omma.md3agent.tools.image.GenerateImageTool
+import dev.omma.md3agent.tools.schedule.CancelScheduledTaskTool
+import dev.omma.md3agent.tools.schedule.ListScheduledTasksTool
+import dev.omma.md3agent.tools.schedule.ScheduleTaskTool
 import dev.omma.md3agent.tools.reminders.SetTimerTool
 import dev.omma.md3agent.system.files.DeviceFiles
 import dev.omma.md3agent.system.files.ShellRemoval
@@ -162,6 +175,8 @@ class AppContainer(context: Context) {
     val chats = ChatRepository(database.chatDao(), database.messageDao(), database.folderDao(), database.projectDao(), attachments, ChatDrafts(appContext))
     val searchHistory = SearchHistory(appContext)
     val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
+    private val scheduledAlarms = ScheduledAlarms(appContext)
+    val scheduled = ScheduledTaskRepository(appContext, scheduledAlarms)
     val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory })
 
     private val networkWatch = NetworkWatch(appContext)
@@ -181,11 +196,18 @@ class AppContainer(context: Context) {
     val shellAccess = ShellAccess(appContext)
     private val uploads = File(appContext.filesDir, UPLOADS_DIR)
     val deviceFiles = DeviceFiles(shellAccess.workspace, attachments.directory, File(appContext.cacheDir, FILE_STAGING_DIR), uploads)
+    // File-change history (data/changes): WriteFileTool records every write,
+    // the chat menu shows the list and can roll a file back.
+    private val revisionBlobs = RevisionBlobs(File(appContext.filesDir, REVISIONS_DIR))
+    private val fileSnapshots = FileSnapshots(deviceFiles)
+    val fileHistory = FileHistory(database.revisionDao(), revisionBlobs, fileSnapshots)
+    val changeRollback = ChangeRollback(database.revisionDao(), revisionBlobs, deviceFiles, fileSnapshots)
     val library = FileLibrary(
         appContext.contentResolver,
         uploads,
         shellAccess.workspace,
         ChatSentFiles(database.messageDao(), attachments),
+        trashDir = File(appContext.filesDir, LIBRARY_TRASH_DIR),
         removalFallback = RemovalFallback.firstOf(
             ShellRemoval(appContext.filesDir) { shellAccess.shell(ShellMode.SANDBOX) },
             ShellRemoval(appContext.filesDir) { shellAccess.privilegedShell(settings.current().tools.access) },
@@ -231,11 +253,15 @@ class AppContainer(context: Context) {
             RunPythonTool(python, shellAccess.workspace, phoneControl),
             ListFilesTool(deviceFiles),
             ReadFileTool(deviceFiles, attachments),
-            WriteFileTool(deviceFiles),
+            WriteFileTool(deviceFiles, fileHistory),
             SendFilesTool(deviceFiles, attachments),
             SetReminderTool(reminders),
             ListRemindersTool(reminders),
             CancelReminderTool(reminders),
+            ScheduleTaskTool(scheduled),
+            ListScheduledTasksTool(scheduled),
+            CancelScheduledTaskTool(scheduled),
+            GenerateImageTool(settings, modelCatalog, ImageGenerationClient(httpClients), attachments),
             SetAlarmTool(clockApp),
             SetTimerTool(clockApp),
             ListChatsTool(chats),
@@ -303,8 +329,28 @@ class AppContainer(context: Context) {
         modelCatalog, GeneratedImages(attachments, httpClients), memories, applicationScope, deviceLock,
     )
 
+    val scheduledExecutor = ScheduledTaskExecutor(scheduled, scheduledAlarms, conversations, chats)
+
+    val backup = BackupManager(
+        settings = settings,
+        chatDao = database.chatDao(),
+        messageDao = database.messageDao(),
+        folderDao = database.folderDao(),
+        projectDao = database.projectDao(),
+        memoryDao = database.memoryDao(),
+        reminderDao = database.reminderDao(),
+        reminders = reminders,
+        attachments = attachments,
+        plugins = plugins,
+        scheduled = scheduled,
+    )
+
     init {
         runBlocking { settings.ensurePresetProviders() }
+        // Re-arm scheduled-task alarms; a missed one-off task runs now.
+        applicationScope.launch {
+            scheduled.restore().forEach { overdue -> scheduledExecutor.run(overdue.id) }
+        }
         applicationScope.launch { preparePresetProviders() }
         applicationScope.launch {
             settings.ipRotation.distinctUntilChanged().collect { ipRotation.sync(it) }
@@ -373,5 +419,7 @@ class AppContainer(context: Context) {
         const val FILE_STAGING_DIR = "file-staging"
         const val UPLOADS_DIR = "uploads"
         const val MODEL_CATALOG_DIR = "model-catalog"
+        const val REVISIONS_DIR = "file-revisions"
+        const val LIBRARY_TRASH_DIR = "library-trash"
     }
 }

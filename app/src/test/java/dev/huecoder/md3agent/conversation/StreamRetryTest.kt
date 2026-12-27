@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -88,10 +89,10 @@ class StreamRetryTest {
     }
 
     @Test
-    fun `other errors are stored as plain text`() {
-        val stored = ReplyErrors.encode(ProviderException.Http(401, "HTTP 401: bad key"))
+    fun `provider errors are stored as a human sentence, not a raw dump`() {
+        val stored = ReplyErrors.encode(ProviderException.Http(401, "HTTP 401: bad key"), "en")
 
-        assertEquals("HTTP 401: bad key", stored)
+        assertTrue(stored.contains("API key") && stored.contains("bad key"))
         assertNull(ReplyErrors.decodeNetwork(stored))
     }
 }

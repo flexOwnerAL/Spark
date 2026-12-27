@@ -11,13 +11,11 @@ class PresetProvidersTest {
     private fun preset(id: String) = PresetProviders.ALL.first { it.id == id }
 
     @Test
-    fun `agnes is one provider with three rotation keys`() {
+    fun `presets ship without keys for the user to fill in`() {
         val agnes = preset(PresetProviders.AGNES_ID)
         assertEquals("Agnes", agnes.name)
-        assertEquals(3, agnes.allApiKeys.size)
-        assertEquals(3, agnes.allApiKeys.distinct().size)
-        assertEquals(listOf("Agnes", "Bynara", "PublicAI", "OpenZako"), PresetProviders.ALL.map { it.name })
-        assertTrue(PresetProviders.ALL.all { it.allApiKeys.isNotEmpty() })
+        assertEquals(listOf("Agnes", "Bynara", "PublicAI"), PresetProviders.ALL.map { it.name })
+        assertTrue(PresetProviders.ALL.all { it.allApiKeys.isEmpty() })
     }
 
     @Test
@@ -57,7 +55,6 @@ class PresetProvidersTest {
     @Test
     fun `browser user agent hosts are the cloudflare ones`() {
         assertTrue(PresetProviders.needsBrowserUserAgent("https://api.publicai.co/v1"))
-        assertTrue(PresetProviders.needsBrowserUserAgent("https://openzako.ai/v1"))
         assertTrue(PresetProviders.needsBrowserUserAgent("https://router.bynara.id/v1"))
         assertTrue(!PresetProviders.needsBrowserUserAgent("https://api.agnes-ai.cn/v1"))
         assertTrue(!PresetProviders.needsBrowserUserAgent("https://api.openai.com/v1"))

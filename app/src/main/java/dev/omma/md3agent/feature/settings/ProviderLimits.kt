@@ -279,4 +279,4 @@ private fun grouped(value: Long): String = String.format(Locale.US, "%,d", value
 private val HEADER_TOP_PADDING = 24.dp
 private val HEADER_BOTTOM_PADDING = 8.dp
 private val HEADER_TITLE_INSET = 12.dp
-private val HEADER_BUTTON_HEIGHT = 36.dp
+private val HEADER_BUTTON_HEIGHT = 48.dp

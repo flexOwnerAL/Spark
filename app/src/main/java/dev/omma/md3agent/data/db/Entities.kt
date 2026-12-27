@@ -10,7 +10,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "chats",
-    indices = [Index("updatedAt"), Index("folderId"), Index("projectId")],
+    indices = [Index("updatedAt"), Index("folderId"), Index("projectId"), Index("pinnedAt")],
     foreignKeys = [
         ForeignKey(entity = FolderEntity::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.SET_NULL),
         ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.SET_NULL),
@@ -34,6 +34,8 @@ data class ChatEntity(
     val agentId: String? = null,
     val leafId: String? = null,
     val projectId: String? = null,
+    /** When the chat was pinned to the top of the list; null = not pinned. */
+    val pinnedAt: Long? = null,
 )
 
 val ChatEntity.selection: ModelSelection?

@@ -28,6 +28,7 @@ import com.composables.icons.materialsymbols.rounded.Vibration
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.InterfaceSettings
 import dev.omma.md3agent.data.settings.MotionStyle
+import dev.omma.md3agent.data.settings.NavLabelStyle
 import dev.omma.md3agent.ui.components.DropdownOption
 import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.appear
@@ -119,6 +120,20 @@ fun AppearanceScreen(onBack: () -> Unit) {
                         ),
                         selected = current.ui.motionStyle,
                         onSelect = { style -> viewModel.updateInterface { it.copy(motionStyle = style) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    MenuCard(
+                        icon = MaterialSymbols.Rounded.Tune,
+                        title = stringResource(R.string.appearance_nav_labels),
+                        options = listOf(
+                            DropdownOption(NavLabelStyle.SELECTED, stringResource(R.string.appearance_nav_selected)),
+                            DropdownOption(NavLabelStyle.ALWAYS, stringResource(R.string.appearance_nav_always)),
+                            DropdownOption(NavLabelStyle.NEVER, stringResource(R.string.appearance_nav_never)),
+                        ),
+                        selected = current.ui.navLabels,
+                        onSelect = { style -> viewModel.updateInterface { it.copy(navLabels = style) } },
                         shape = shape,
                     )
                 }

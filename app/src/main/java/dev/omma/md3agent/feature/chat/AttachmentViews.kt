@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -54,11 +55,28 @@ fun AttachmentStrip(attachments: List<Attachment>, modifier: Modifier = Modifier
             Box {
                 if (attachment.isImage) ImageThumb(attachment, images) else FilePill(attachment, onClick = { context.openAttachment(attachment) })
                 onRemove?.let { remove ->
-                    FilledTonalIconButton(
-                        onClick = { remove(attachment) },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(REMOVE_BUTTON_SIZE).morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f),
+                    // 48dp touch target; the visible badge stays 22dp in the corner.
+                    val removeDescription = stringResource(R.string.chat_attachment_remove, attachment.name)
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(REMOVE_TOUCH_SIZE)
+                            .clip(CircleShape)
+                            .semantics { contentDescription = removeDescription }
+                            .morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)
+                            .clickable(onClickLabel = removeDescription) { remove(attachment) },
+                        contentAlignment = Alignment.TopEnd,
                     ) {
-                        Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.chat_attachment_remove, attachment.name), modifier = Modifier.size(14.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(2.dp).size(REMOVE_BUTTON_SIZE),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(MaterialSymbols.Rounded.Close, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -115,4 +133,5 @@ fun FilePill(attachment: Attachment, onClick: () -> Unit) {
 
 private val THUMB_SIZE = 72.dp
 private val REMOVE_BUTTON_SIZE = 22.dp
+private val REMOVE_TOUCH_SIZE = 48.dp
 private val MAX_FILE_NAME_WIDTH = 180.dp

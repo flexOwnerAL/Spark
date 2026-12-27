@@ -26,7 +26,18 @@ data class CompletionOptions(
     val reasoningControl: ReasoningControl = ReasoningControl.EFFORT_FIELD,
     val output: ModelOutput = ModelOutput.TEXT,
     val explicitCaching: Boolean = false,
-)
+    /** Output token cap; null keeps the provider default (Anthropic still needs a number, see its wire). */
+    val maxTokens: Int? = null,
+    /** Sampling temperature 0..2; null keeps the provider default. */
+    val temperature: Float? = null,
+) {
+    val clampedMaxTokens: Int? get() = maxTokens?.coerceIn(1, MAX_OUTPUT_TOKENS)
+    val clampedTemperature: Float? get() = temperature?.takeIf { it.isFinite() }?.coerceIn(0f, 2f)
+
+    companion object {
+        const val MAX_OUTPUT_TOKENS = 200_000
+    }
+}
 
 data class ToolSpec(val name: String, val description: String, val parameters: JsonObject)
 

@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Menu
+import com.composables.icons.materialsymbols.rounded.Push_pin
 import com.composables.icons.materialsymbols.rounded.Add
 import com.composables.icons.materialsymbols.rounded.Select_all
 import dev.omma.md3agent.R
@@ -56,22 +57,25 @@ fun HomeScreen(
     collection: ChatFilter? = null,
     onBack: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
+    /** Bumped by the home-screen widget / launch target to open chat search. */
+    searchRequests: Int = 0,
 ) {
     val viewModel = appViewModel { HomeViewModel(it.chats, it.settings, it.conversations, collection ?: ChatFilter.All) }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var pickingModel by remember { mutableStateOf(false) }
+    var pickingModel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val topBarScroll = TopAppBarDefaults.pinnedScrollBehavior()
-    var dialog by remember { mutableStateOf<HomeDialog?>(null) }
+    var dialog by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = HomeDialog.Saver) { mutableStateOf<HomeDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
 
     BackHandler(enabled = state.isSelecting, onBack = viewModel::clearSelection)
     LaunchedEffect(viewModel) {
         viewModel.notices.collectLatest { notice ->
-            val count = notice.chatIds.size
             val message = when (notice) {
-                is HomeNotice.Trashed -> resources.getQuantityString(R.plurals.home_notice_trashed, count, count)
-                is HomeNotice.Archived -> resources.getQuantityString(R.plurals.home_notice_archived, count, count)
+                is HomeNotice.Trashed -> resources.getQuantityString(R.plurals.home_notice_trashed, notice.chatIds.size, notice.chatIds.size)
+                is HomeNotice.Archived -> resources.getQuantityString(R.plurals.home_notice_archived, notice.chatIds.size, notice.chatIds.size)
+                is HomeNotice.FolderDeleted -> resources.getString(R.string.home_notice_folder_deleted, notice.name)
+                is HomeNotice.ProjectDeleted -> resources.getString(R.string.home_notice_project_deleted, notice.name)
             }
             val result = snackbar.showSnackbar(message, actionLabel = resources.getString(R.string.home_undo), duration = SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) viewModel.undo(notice)
@@ -105,6 +109,14 @@ fun HomeScreen(
                         BarAction(MaterialSymbols.Rounded.Select_all, R.string.home_select_all, viewModel::selectAll)
                         state.selection.singleOrNull()?.takeIf { state.filter != ChatFilter.Trash }?.let { only ->
                             BarAction(MaterialSymbols.Rounded.Edit, R.string.home_rename) { dialog = HomeDialog.RenameChat(only) }
+                        }
+                        if (state.filter != ChatFilter.Trash) {
+                            val selected = state.groups.flatMap { it.chats }.filter { it.id in state.selection }
+                            val allPinned = selected.isNotEmpty() && selected.all { it.chat.pinnedAt != null }
+                            BarAction(
+                                MaterialSymbols.Rounded.Push_pin,
+                                if (allPinned) R.string.home_unpin else R.string.home_pin,
+                            ) { if (allPinned) viewModel.unpin(state.selection) else viewModel.pin(state.selection) }
                         }
                         selectionActions(state.filter).forEach { action ->
                             BarAction(action.icon, action.label) { dialog = viewModel.perform(action, state.selection) }
@@ -152,6 +164,7 @@ fun HomeScreen(
                         onNewProject = { dialog = HomeDialog.NewProject() },
                         onNewChat = { onOpenChat(null) },
                         onOpenLibrary = onOpenLibrary,
+                        searchRequests = searchRequests,
                     )
                     EmptyChats(Modifier.weight(1f))
                 }
@@ -191,6 +204,7 @@ fun HomeScreen(
                             onNewProject = { dialog = HomeDialog.NewProject() },
                             onNewChat = { onOpenChat(null) },
                             onOpenLibrary = onOpenLibrary,
+                            searchRequests = searchRequests,
                         )
                     },
                 )

@@ -173,8 +173,19 @@ fun AssistantBubble.colors(customArgb: Long?): Pair<Color, Color>? {
 
 private fun customPair(argb: Long?, fallbackContainer: Color, fallbackContent: Color): Pair<Color, Color> {
     val container = argb?.let { Color(it or OPAQUE_ALPHA) } ?: return fallbackContainer to fallbackContent
-    val content = if (container.luminance() > LIGHT_LUMINANCE) Color.Black else Color.White
-    return container to content
+    return container to readableContentColor(container)
+}
+
+/**
+ * Black or white, whichever actually contrasts more on [container]
+ * (WCAG ratio). The old fixed luminance threshold put white text on
+ * mid-tone colours at ~2:1; the crossover is at luminance ≈ 0.18.
+ */
+fun readableContentColor(container: Color): Color {
+    val luminance = container.luminance()
+    val blackContrast = (luminance + CONTRAST_OFFSET) / CONTRAST_OFFSET
+    val whiteContrast = (1f + CONTRAST_OFFSET) / (luminance + CONTRAST_OFFSET)
+    return if (blackContrast >= whiteContrast) Color.Black else Color.White
 }
 
 /** Background behind the messages (and the empty state), per the chat settings. */
@@ -306,8 +317,7 @@ fun chatContentColor(appearance: ChatAppearance): Color {
 }
 
 /** A readable content colour for text drawn on [container]. */
-fun contentColorOn(container: Color, scheme: ColorScheme): Color =
-    if (container.luminance() > LIGHT_LUMINANCE) Color.Black else Color.White
+fun contentColorOn(container: Color, scheme: ColorScheme): Color = readableContentColor(container)
 
 private val PATTERN_STEP = 28.dp
 private val PATTERN_DOT = 2.dp
@@ -315,7 +325,7 @@ private val PATTERN_LINE = 1.dp
 private const val PATTERN_ALPHA = 0.16f
 private val TAIL_RADIUS = 6.dp
 private const val OPAQUE_ALPHA = 0xFF000000L
-private const val LIGHT_LUMINANCE = 0.45f
+private const val CONTRAST_OFFSET = 0.05f
 private const val DARK_SURFACE_LUMINANCE = 0.2f
 private const val TINT_ALPHA = 0.45f
 private const val GRADIENT_EDGE_STRENGTH = 0.62f

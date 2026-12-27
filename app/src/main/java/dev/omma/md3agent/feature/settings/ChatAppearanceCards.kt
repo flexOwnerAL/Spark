@@ -113,6 +113,7 @@ internal fun ChatAppearancePreview(chat: ChatSettings, modifier: Modifier = Modi
         contextDisplay = chat.contextDisplay,
         appearance = appearance,
         layout = chat.layout,
+        composer = chat.composer,
     )
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -205,6 +206,7 @@ internal fun ChatAppearancePreview(chat: ChatSettings, modifier: Modifier = Modi
                     canSend = draft.isNotBlank(),
                     onSend = { draft = "" },
                     onStop = {},
+                    composer = chat.composer,
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 )
             }
@@ -572,7 +574,7 @@ internal fun ChatAppearanceSections(appearance: ChatAppearance, onChange: (ChatA
 }
 
 @Composable
-private fun CustomColorCard(
+internal fun CustomColorCard(
     title: String,
     argb: Long?,
     shape: androidx.compose.ui.graphics.Shape,

@@ -56,9 +56,10 @@ fun HomeFilters(
     onNewProject: () -> Unit = {},
     onNewChat: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    searchRequests: Int = 0,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 4.dp)) {
-        ChatSearch(onOpenChat, onOpenMessage)
+        ChatSearch(onOpenChat, onOpenMessage, expandRequests = searchRequests)
         ProjectChips(projects, filter, onFilter, onProjectMenu, onNewProject, onNewChat, onOpenLibrary)
         if (folders.isNotEmpty()) FilterChips(folders, filter, onFilter, onFolderMenu)
     }

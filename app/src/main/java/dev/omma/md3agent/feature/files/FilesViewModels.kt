@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.files.DeleteFailedException
+import dev.omma.md3agent.data.files.DeletedFiles
+import dev.omma.md3agent.data.files.FileSearchHit
 import dev.omma.md3agent.data.files.DeleteReason
 import dev.omma.md3agent.data.files.EntryKind
 import dev.omma.md3agent.data.files.FileLibrary
@@ -27,6 +29,8 @@ class MediaViewModel(private val library: FileLibrary) : ViewModel() {
     val selection: StateFlow<Set<String>> = _selection.asStateFlow()
     private val _errors = MutableStateFlow<UiText?>(null)
     val errors: StateFlow<UiText?> = _errors.asStateFlow()
+    private val _deleted = MutableStateFlow<DeletedFiles?>(null)
+    val deleted: StateFlow<DeletedFiles?> = _deleted.asStateFlow()
     private val range = RangeSelect()
 
     val selectedFiles: List<ViewableFile> get() = _media.value.orEmpty().filter { it.file.path in _selection.value }
@@ -64,7 +68,7 @@ class MediaViewModel(private val library: FileLibrary) : ViewModel() {
         clearSelection()
         viewModelScope.launch {
             try {
-                library.deleteMedia(doomed)
+                _deleted.value = library.deleteMedia(doomed)
             } catch (e: DeleteFailedException) {
                 _errors.value = e.toUiText()
             } catch (e: IOException) {
@@ -76,6 +80,45 @@ class MediaViewModel(private val library: FileLibrary) : ViewModel() {
 
     fun consumeError() {
         _errors.value = null
+    }
+
+    fun undoDelete() {
+        val deleted = _deleted.value ?: return
+        _deleted.value = null
+        viewModelScope.launch {
+            runCatching { library.restore(deleted) }
+            refresh()
+        }
+    }
+
+    fun consumeDeleted() {
+        _deleted.value = null
+    }
+}
+
+/** Search across both library roots (name + text content), debounced. */
+class FilesSearchViewModel(private val library: FileLibrary) : ViewModel() {
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+    private val _hits = MutableStateFlow<List<FileSearchHit>?>(null)
+    val hits: StateFlow<List<FileSearchHit>?> = _hits.asStateFlow()
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    fun setQuery(text: String) {
+        _query.value = text
+        searchJob?.cancel()
+        if (text.isBlank()) {
+            _hits.value = null
+            return
+        }
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS)
+            _hits.value = runCatching { library.search(text) }.getOrDefault(emptyList())
+        }
+    }
+
+    private companion object {
+        const val SEARCH_DEBOUNCE_MS = 250L
     }
 }
 
@@ -98,6 +141,8 @@ class FolderViewModel(private val library: FileLibrary, val location: LibraryLoc
     val state: StateFlow<FolderUiState> = _state.asStateFlow()
     private val _errors = MutableStateFlow<UiText?>(null)
     val errors: StateFlow<UiText?> = _errors.asStateFlow()
+    private val _deleted = MutableStateFlow<DeletedFiles?>(null)
+    val deleted: StateFlow<DeletedFiles?> = _deleted.asStateFlow()
     private val range = RangeSelect()
 
     fun refresh() {
@@ -130,7 +175,17 @@ class FolderViewModel(private val library: FileLibrary, val location: LibraryLoc
     fun deleteSelected() {
         val doomed = _state.value.selectedEntries
         clearSelection()
-        change(R.string.files_error_delete) { library.delete(location, doomed) }
+        change(R.string.files_error_delete) { _deleted.value = library.delete(location, doomed) }
+    }
+
+    fun undoDelete() {
+        val deleted = _deleted.value ?: return
+        _deleted.value = null
+        change(R.string.files_error_delete) { library.restore(deleted) }
+    }
+
+    fun consumeDeleted() {
+        _deleted.value = null
     }
 
     fun consumeError() {

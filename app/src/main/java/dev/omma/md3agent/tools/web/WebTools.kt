@@ -23,8 +23,11 @@ class WebSearchTool(private val searcher: WebSearcher) : Tool {
     // WebSearcher, this bounds the whole chain.
     override val timeoutMs = TIMEOUT_MS
 
-    override fun cacheKey(arguments: JsonObject, settings: ToolSettings): String =
-        "${settings.search.backend}\n$arguments"
+    // The backend URL is part of the identity: pointing SearXNG/custom
+    // search at another instance must not serve the old instance's hits.
+    override fun cacheKey(arguments: JsonObject, settings: ToolSettings): String = with(settings.search) {
+        "$backend\n$searxngUrl\n${custom.url}\n${custom.method}\n${custom.resultsPath}\n$arguments"
+    }
 
     override val spec = ToolSpec(
         name = NAME,
@@ -61,7 +64,7 @@ class ReadWebpageTool(private val fetcher: PageFetcher) : Tool {
     override val timeoutMs = TIMEOUT_MS
 
     override fun cacheKey(arguments: JsonObject, settings: ToolSettings): String =
-        "${settings.fetch.backend}\n$arguments"
+        "${settings.fetch.backend}\n${settings.fetch.customUrl}\n$arguments"
     override val spec = ToolSpec(
         name = NAME,
         description = "Opens a web page by URL and returns its readable text, usually as markdown. " +

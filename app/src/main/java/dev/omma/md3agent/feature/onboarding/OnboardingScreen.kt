@@ -38,6 +38,7 @@ import dev.omma.md3agent.feature.onboarding.pages.FirstAgentPage
 import dev.omma.md3agent.feature.onboarding.pages.DonePage
 import dev.omma.md3agent.feature.onboarding.pages.ExperiencePage
 import dev.omma.md3agent.feature.onboarding.pages.GoalsPage
+import dev.omma.md3agent.feature.onboarding.pages.LanguagePage
 import dev.omma.md3agent.feature.onboarding.pages.ModePage
 import dev.omma.md3agent.feature.onboarding.pages.PlacesPage
 import dev.omma.md3agent.feature.onboarding.pages.ProviderPage
@@ -168,6 +169,7 @@ private fun OnboardingContent(state: OnboardingState, viewModel: OnboardingViewM
 private fun StepPage(step: OnboardingStep, state: OnboardingState, viewModel: OnboardingViewModel, departing: Boolean, onCustomProvider: () -> Unit, onLater: () -> Unit) {
     when (step) {
         OnboardingStep.WELCOME -> WelcomePage(state.language, viewModel::chooseLanguage)
+        OnboardingStep.LANGUAGE -> LanguagePage(state.language, viewModel::chooseLanguage)
         OnboardingStep.THEME -> ThemePage(state, viewModel::chooseThemeMode, viewModel::chooseAccent)
         OnboardingStep.ABOUT -> AboutPage()
         OnboardingStep.GOALS -> GoalsPage(state.answers) { goal -> viewModel.answer { it.toggle(goal) } }

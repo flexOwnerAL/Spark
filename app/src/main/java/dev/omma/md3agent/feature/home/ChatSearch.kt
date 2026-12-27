@@ -52,7 +52,13 @@ import dev.omma.md3agent.ui.components.appViewModel
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatSearch(onOpenChat: (String) -> Unit, onOpenMessage: (chatId: String, messageId: String) -> Unit, modifier: Modifier = Modifier) {
+fun ChatSearch(
+    onOpenChat: (String) -> Unit,
+    onOpenMessage: (chatId: String, messageId: String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Bumped from outside (home-screen widget) to expand the search bar. */
+    expandRequests: Int = 0,
+) {
     val viewModel = appViewModel(key = "chat-search") { ChatSearchViewModel(it.chats, it.searchHistory) }
     val results by viewModel.results.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
@@ -61,6 +67,9 @@ fun ChatSearch(onOpenChat: (String) -> Unit, onOpenMessage: (chatId: String, mes
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(text) { snapshotFlow { text.text.toString() }.collect(viewModel::setQuery) }
+    LaunchedEffect(expandRequests) {
+        if (expandRequests > 0) bar.animateToExpanded()
+    }
     val close: () -> Unit = {
         scope.launch { bar.animateToCollapsed() }
         text.clearText()
@@ -103,6 +112,8 @@ fun ChatSearch(onOpenChat: (String) -> Unit, onOpenMessage: (chatId: String, mes
                 results = results,
                 onChat = { chatId -> open { onOpenChat(chatId) } },
                 onMessage = { hit -> open { onOpenMessage(hit.chatId, hit.messageId) } },
+                onMoreChats = viewModel::showMoreChats,
+                onMoreMessages = viewModel::showMoreMessages,
             )
         }
     }
@@ -134,7 +145,7 @@ private fun RecentSearches(recent: List<String>, onPick: (String) -> Unit, onFor
 }
 
 @Composable
-private fun SearchResultsList(results: SearchResults, onChat: (String) -> Unit, onMessage: (MessageResult) -> Unit) {
+private fun SearchResultsList(results: SearchResults, onChat: (String) -> Unit, onMessage: (MessageResult) -> Unit, onMoreChats: () -> Unit, onMoreMessages: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val highlight = SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     LazyColumn(
@@ -151,6 +162,9 @@ private fun SearchResultsList(results: SearchResults, onChat: (String) -> Unit, 
                     modifier = Modifier.animateItem().morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.95f),
                 ) { Text(chat.title.highlighted(chat.match, highlight), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
+        }
+        if (results.hasMoreChats) {
+            item(key = "more-chats") { ShowMoreButton(onMoreChats) }
         }
         if (results.messages.isNotEmpty()) {
             item(key = "messages-header") { SectionHeader(stringResource(R.string.home_search_section_messages)) }
@@ -169,8 +183,19 @@ private fun SearchResultsList(results: SearchResults, onChat: (String) -> Unit, 
                     modifier = Modifier.animateItem().morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.95f),
                 ) { Text(hit.snippet.text.highlighted(hit.snippet.match, highlight), maxLines = 3, overflow = TextOverflow.Ellipsis) }
             }
+            if (results.hasMoreMessages) {
+                item(key = "more-messages") { ShowMoreButton(onMoreMessages) }
+            }
         }
     }
+}
+
+@Composable
+private fun ShowMoreButton(onClick: () -> Unit) {
+    androidx.compose.material3.TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.95f),
+    ) { Text(stringResource(R.string.home_search_more)) }
 }
 
 private fun String.highlighted(match: IntRange?, style: SpanStyle): AnnotatedString = buildAnnotatedString {

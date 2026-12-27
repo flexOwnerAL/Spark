@@ -1,6 +1,9 @@
 package dev.omma.md3agent.feature.files
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,9 +39,13 @@ fun MediaScreen(onBack: () -> Unit) {
         onPauseOrDispose { }
     }
     MediaErrorToasts(viewModel)
+    val deleted by viewModel.deleted.collectAsStateWithLifecycle()
+    val snackbarHost = remember { androidx.compose.material3.SnackbarHostState() }
+    UndoDeleteEffect(deleted, snackbarHost, viewModel::undoDelete, viewModel::consumeDeleted)
     BackHandler(enabled = selecting, onBack = viewModel::clearSelection)
 
     LightboxHost {
+      androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
         SettingsScaffold(
             title = if (selecting) pluralStringResource(R.plurals.home_selected, selection.size, selection.size) else stringResource(R.string.files_media),
             onBack = if (selecting) viewModel::clearSelection else onBack,
@@ -62,6 +69,11 @@ fun MediaScreen(onBack: () -> Unit) {
                 onRangeEnd = viewModel::endRange,
             )
         }
+        androidx.compose.material3.SnackbarHost(
+            snackbarHost,
+            androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(16.dp),
+        )
+      }
     }
 
     if (confirmingDelete) {

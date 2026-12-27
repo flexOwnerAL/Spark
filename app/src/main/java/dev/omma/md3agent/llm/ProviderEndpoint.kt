@@ -73,7 +73,28 @@ class ProviderEndpoint(private val provider: ProviderProfile) {
 
 sealed class ProviderException(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class InvalidConfiguration(message: String) : ProviderException(message)
-    class Http(val code: Int, message: String) : ProviderException(message)
+
+    /**
+     * An HTTP (or in-stream, code 0) provider error. [retryAfterMs] carries
+     * the provider's Retry-After hint when it sent one; [providerCode] is
+     * the machine-readable error code/type from the body, when present.
+     */
+    class Http(
+        val code: Int,
+        message: String,
+        val retryAfterMs: Long? = null,
+        val providerCode: String? = null,
+    ) : ProviderException(message)
+
     class Network(cause: Throwable, val kind: NetworkFailureKind = NetworkFailureKind.of(cause)) : ProviderException(cause.message ?: "Network error", cause)
     class MalformedResponse(message: String) : ProviderException(message)
+
+    /** The stream ended early (dropped connection, output cap) with a partial answer. */
+    class Truncated(message: String) : ProviderException(message)
+
+    /** The provider's content filter stopped the answer; retrying as-is is pointless. */
+    class Filtered(val reason: String?) : ProviderException("Blocked by the provider's content filter${reason?.let { ": $it" }.orEmpty()}")
+
+    /** The model finished without producing any visible answer or tool call. */
+    class EmptyResponse : ProviderException("The model returned an empty response")
 }

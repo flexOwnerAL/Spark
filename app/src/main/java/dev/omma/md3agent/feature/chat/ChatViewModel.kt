@@ -18,6 +18,7 @@ import dev.omma.md3agent.data.attachments.AttachmentTooLargeException
 import dev.omma.md3agent.data.chat.ChatBranch
 import dev.omma.md3agent.data.chat.ChatLook
 import dev.omma.md3agent.data.chat.ChatRepository
+import dev.omma.md3agent.data.chat.DeletedMessages
 import dev.omma.md3agent.data.db.ChatEntity
 import dev.omma.md3agent.data.db.selection
 import dev.omma.md3agent.data.files.ViewableFile
@@ -30,6 +31,7 @@ import dev.omma.md3agent.data.settings.ChatAppearance
 import dev.omma.md3agent.data.settings.ChatGestures
 import dev.omma.md3agent.data.settings.ChatLayout
 import dev.omma.md3agent.data.settings.ChatSettings
+import dev.omma.md3agent.data.settings.ComposerOptions
 import dev.omma.md3agent.data.settings.ContextDisplay
 import dev.omma.md3agent.data.models.ModelCatalog
 import dev.omma.md3agent.data.settings.ModelSelection
@@ -79,9 +81,8 @@ data class ChatUiState(
     val headerOptions: ChatHeaderOptions = ChatHeaderOptions(),
     val projectId: String? = null,
     val projectName: String? = null,
-    val showQuickActions: Boolean = false,
-    val customPromptTemplates: List<String> = emptyList(),
-    val hiddenBuiltInTemplates: Set<String> = emptySet(),
+    val pinnedAt: Long? = null,
+    val composer: ComposerOptions = ComposerOptions(),
     val gestures: ChatGestures = ChatGestures(),
     val contextDisplay: ContextDisplay = ContextDisplay.NUMBERS,
     val contextTokens: Int? = null,
@@ -135,6 +136,11 @@ class ChatViewModel(
     private val chatId = MutableStateFlow(initialChatId)
     private val pendingFocus = MutableStateFlow(focusMessageId)
     private val _errors = MutableStateFlow<UiText?>(null)
+    private val timelineCache = ChatTimeline.Cache()
+    private val _deletedMessages = MutableStateFlow<DeletedMessages?>(null)
+
+    /** Last deleted message/reply, waiting for the undo snackbar to resolve. */
+    val deletedMessages: StateFlow<DeletedMessages?> = _deletedMessages.asStateFlow()
     private val _speechError = MutableStateFlow<String?>(null)
     private val pending = MutableStateFlow(PendingAttachments(items = restoredAttachments(initialChatId)))
     private var draftText = chats.draft(initialChatId).text
@@ -186,6 +192,7 @@ class ChatViewModel(
             state.copy(projectName = projects.firstOrNull { it.id == state.projectId }?.name)
         }
         .combine(pending) { state, attached -> state.copy(pendingAttachments = attached.items, isImporting = attached.importing > 0) }
+        .distinctUntilChanged()
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -291,6 +298,33 @@ class ChatViewModel(
         appScope.launch { chats.trash(setOf(id)) }
     }
 
+    fun deleteMessage(item: ChatItem) {
+        val id = chatId.value ?: return
+        if (state.value.isStreaming) return
+        val messageIds = when (item) {
+            is ChatItem.User -> listOf(item.id)
+            is ChatItem.Reply -> item.messageIds
+        }
+        viewModelScope.launch { _deletedMessages.value = chats.deleteMessages(id, messageIds) }
+    }
+
+    fun undoDeleteMessage() {
+        val deleted = _deletedMessages.value ?: return
+        _deletedMessages.value = null
+        viewModelScope.launch { chats.restoreMessages(deleted) }
+    }
+
+    fun consumeDeletedMessage() {
+        _deletedMessages.value = null
+    }
+
+    fun togglePin() {
+        val id = chatId.value ?: return
+        viewModelScope.launch {
+            if (state.value.pinnedAt == null) chats.pin(setOf(id)) else chats.unpin(setOf(id))
+        }
+    }
+
     fun selectModel(selection: ModelSelection) {
         val id = chatId.value
         if (id == null) pendingSelection.value = selection else viewModelScope.launch { chats.setModel(id, selection) }
@@ -319,9 +353,7 @@ class ChatViewModel(
         attachMenu = chat.attachMenu,
         header = chat.header,
         headerOptions = chat.headerOptions,
-        showQuickActions = chat.showQuickActions,
-        customPromptTemplates = chat.customPromptTemplates,
-        hiddenBuiltInTemplates = chat.hiddenBuiltInTemplates,
+        composer = chat.composer,
         gestures = chat.gestures,
         contextDisplay = chat.contextDisplay,
         typing = chat.typing,
@@ -430,12 +462,13 @@ class ChatViewModel(
     }
 
     private fun buildState(id: String, chat: ChatEntity?, branch: ChatBranch, draft: StreamingDraft?, focus: String?): ChatUiState {
-        val items = ChatTimeline.build(branch.messages, draft, branch.versions)
+        val items = ChatTimeline.build(branch.messages, draft, branch.versions, timelineCache)
         return ChatUiState(
             chatId = id,
             title = chat?.title?.let(UiText::Raw) ?: ChatUiState.NEW_CHAT_TITLE,
             modelId = chat?.modelId,
             projectId = chat?.projectId,
+            pinnedAt = chat?.pinnedAt,
             look = chat?.let { ChatLook.of(it.iconKey, it.colorKey, it.shapeKey) } ?: ChatLook.Default,
             messages = items,
             contextTokens = ContextMeter.usedBy(branch.messages),

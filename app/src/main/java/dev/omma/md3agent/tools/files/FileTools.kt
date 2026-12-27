@@ -1,6 +1,8 @@
 package dev.omma.md3agent.tools.files
 
 import dev.omma.md3agent.data.attachments.AttachmentStore
+import dev.omma.md3agent.data.changes.ChangeSource
+import dev.omma.md3agent.data.changes.FileHistory
 import dev.omma.md3agent.data.attachments.ByteSize
 import dev.omma.md3agent.data.attachments.TextFormats
 import dev.omma.md3agent.data.settings.FileScope
@@ -10,6 +12,7 @@ import dev.omma.md3agent.llm.ToolSpec
 import dev.omma.md3agent.system.files.DeviceFiles
 import dev.omma.md3agent.system.files.FileAccessException
 import dev.omma.md3agent.tools.Tool
+import dev.omma.md3agent.tools.ToolContext
 import dev.omma.md3agent.tools.ToolArgumentException
 import dev.omma.md3agent.tools.ToolOutcome
 import dev.omma.md3agent.tools.booleanProperty
@@ -106,8 +109,18 @@ class ReadFileTool(private val files: DeviceFiles, private val store: Attachment
         if (text.isEmpty()) return "${file.path} is empty"
         if (offset >= text.length) throw ToolArgumentException("Offset $offset is past the end of the file (${text.length} characters)")
         val end = minOf(offset + MAX_TEXT_CHARS, text.length)
-        val tail = if (end < text.length) "\n…[truncated at $end of ${text.length} characters, continue with offset=$end]" else ""
-        return text.substring(offset, end) + tail
+        val header = if (offset > 0 || end < text.length) {
+            "[${file.path}: characters $offset..$end of ${text.length}]\n"
+        } else {
+            ""
+        }
+        val tail = if (end < text.length) {
+            "\n…[truncated: showing characters $offset..$end of ${text.length}; " +
+                "${text.length - end} more characters follow, continue with offset=$end]"
+        } else {
+            ""
+        }
+        return header + text.substring(offset, end) + tail
     }
 
     companion object {
@@ -120,7 +133,7 @@ class ReadFileTool(private val files: DeviceFiles, private val store: Attachment
     }
 }
 
-class WriteFileTool(private val files: DeviceFiles) : Tool {
+class WriteFileTool(private val files: DeviceFiles, private val history: FileHistory? = null) : Tool {
     override val defaultPermission = ToolPermission.ASK
 
     override val spec = ToolSpec(
@@ -135,13 +148,24 @@ class WriteFileTool(private val files: DeviceFiles) : Tool {
 
     override fun promptNote(settings: ToolSettings) = fileScopeNote(files, settings)
 
-    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =
+        execute(arguments, settings, ToolContext(chatId = ""))
+
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome {
         val file = files.resolve(arguments.requireString("path"))
         val content = (arguments["content"] as? JsonPrimitive)?.contentOrNull
             ?: throw ToolArgumentException("A string parameter 'content' is required")
         val append = arguments.optionalBoolean("append") ?: false
         val bytes = content.encodeToByteArray()
-        files.write(file, settings.access.files, bytes, append)
+        // Recorded for the chat's file-change history / rollback. The tool
+        // context carries no tool-call id, so each write gets its own.
+        val source = history?.takeIf { context.chatId.isNotEmpty() }
+            ?.let { ChangeSource(context.chatId, java.util.UUID.randomUUID().toString()) }
+        if (history != null && source != null) {
+            history.recording(source, file, settings.access.files) { files.write(file, settings.access.files, bytes, append) }
+        } else {
+            files.write(file, settings.access.files, bytes, append)
+        }
         val verb = if (append) "Appended" else "Wrote"
         return ToolOutcome("$verb ${ByteSize.describe(bytes.size.toLong())} to ${file.path}")
     }

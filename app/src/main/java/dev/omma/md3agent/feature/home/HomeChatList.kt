@@ -14,16 +14,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -36,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Check
+import com.composables.icons.materialsymbols.rounded.Push_pin
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.chat.ChatLook
 import dev.omma.md3agent.ui.components.ChatBadge
@@ -174,11 +179,21 @@ private fun ChatRow(
             }
         },
         trailingContent = {
-            Text(
-                RelativeTime.format(entry.sortedAt, LocalConfiguration.current.locales[0]),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (chat.pinnedAt != null) {
+                    Icon(
+                        MaterialSymbols.Rounded.Push_pin,
+                        contentDescription = stringResource(R.string.home_pinned),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                    )
+                }
+                Text(
+                    RelativeTime.format(entry.sortedAt, LocalConfiguration.current.locales[0]),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         },
     ) {
         Text(chat.title, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -202,6 +217,7 @@ private fun previewOf(entry: ChatEntry): AnnotatedString? {
 @get:StringRes
 val ChatAge.label: Int
     get() = when (this) {
+        ChatAge.PINNED -> R.string.home_age_pinned
         ChatAge.TODAY -> R.string.home_age_today
         ChatAge.YESTERDAY -> R.string.home_age_yesterday
         ChatAge.THIS_WEEK -> R.string.home_age_this_week

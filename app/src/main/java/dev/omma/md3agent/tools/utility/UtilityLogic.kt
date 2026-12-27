@@ -316,7 +316,9 @@ object UtilityLogic {
         val format = formatRaw.trim().lowercase()
         return when (format) {
             "base64" -> if (decode) {
-                String(Base64.getDecoder().decode(text.trim()), Charsets.UTF_8)
+                val clean = text.trim()
+                require(clean.length % 4 == 0) { "Base64 input must be padded to a multiple of 4 characters" }
+                String(Base64.getDecoder().decode(clean), Charsets.UTF_8)
             } else {
                 Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
             }
@@ -448,18 +450,18 @@ object UtilityLogic {
             characters = text.length,
             charactersNoSpaces = text.count { !it.isWhitespace() },
             words = words,
-            sentences = splitSentences(text).size,
+            sentences = splitSentences(text, minChars = 1).size,
             paragraphs = text.split(Regex("\\n\\s*\\n")).count { it.isNotBlank() },
             lines = if (text.isEmpty()) 0 else text.count { it == '\n' } + 1,
             readingMinutes = words / WORDS_PER_MINUTE,
         )
     }
 
-    fun splitSentences(text: String): List<String> =
+    fun splitSentences(text: String, minChars: Int = MIN_SENTENCE_CHARS): List<String> =
         text.replace(Regex("\\s+"), " ")
             .split(Regex("(?<=[.!?…])\\s+(?=[\\p{Lu}\\p{N}\"«(])"))
             .map { it.trim() }
-            .filter { it.length >= MIN_SENTENCE_CHARS }
+            .filter { it.length >= minChars }
 
     private val stopWords = setOf(
         "the", "and", "for", "with", "that", "this", "from", "have", "are", "was", "were", "will",

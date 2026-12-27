@@ -90,9 +90,30 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
     val viewModel = appViewModel(key = key) { FolderViewModel(it.library, location) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val error by viewModel.errors.collectAsStateWithLifecycle()
+    val deleted by viewModel.deleted.collectAsStateWithLifecycle()
+    val snackbarHost = remember { androidx.compose.material3.SnackbarHostState() }
+    UndoDeleteEffect(deleted, snackbarHost, viewModel::undoDelete, viewModel::consumeDeleted)
     val context = LocalContext.current
-    var dialog by remember { mutableStateOf<FolderDialog?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var dialogKind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var dialogEntryName by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var menuOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    // The open dialog survives process death as kind + entry name; the entry
+    // itself is re-resolved from the freshly listed folder.
+    val dialog: FolderDialog? = when (dialogKind) {
+        "new" -> FolderDialog.NewFolder
+        "delete" -> FolderDialog.Delete
+        "rename" -> state.entries.firstOrNull { it.name == dialogEntryName }?.let(FolderDialog::Rename)
+        else -> null
+    }
+    fun setDialog(value: FolderDialog?) {
+        dialogKind = when (value) {
+            null -> null
+            FolderDialog.NewFolder -> "new"
+            FolderDialog.Delete -> "delete"
+            is FolderDialog.Rename -> "rename"
+        }
+        dialogEntryName = (value as? FolderDialog.Rename)?.entry?.name
+    }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) viewModel.upload(uris)
     }
@@ -116,6 +137,7 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
         else -> stringResource(location.root.title)
     }
     LightboxHost {
+      androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         SettingsScaffold(
             title = title,
             onBack = if (state.isSelecting) viewModel::clearSelection else onBack,
@@ -123,8 +145,8 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
                 if (state.isSelecting) {
                     BarAction(MaterialSymbols.Rounded.Select_all, R.string.home_select_all, viewModel::selectAll)
                     if (state.canShare) BarAction(MaterialSymbols.Rounded.Share, R.string.files_share) { context.shareFiles(state.sharedFiles) }
-                    if (state.canRename) state.selectedEntries.single().let { only -> BarAction(MaterialSymbols.Rounded.Edit, R.string.files_rename) { dialog = FolderDialog.Rename(only) } }
-                    if (state.canDelete) BarAction(MaterialSymbols.Rounded.Delete, R.string.files_delete) { dialog = FolderDialog.Delete }
+                    if (state.canRename) state.selectedEntries.single().let { only -> BarAction(MaterialSymbols.Rounded.Edit, R.string.files_rename) { setDialog(FolderDialog.Rename(only)) } }
+                    if (state.canDelete) BarAction(MaterialSymbols.Rounded.Delete, R.string.files_delete) { setDialog(FolderDialog.Delete) }
                 }
             },
             floatingActionButton = {
@@ -143,7 +165,7 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
                             text = { Text(stringResource(R.string.files_upload)) },
                         )
                         FloatingActionButtonMenuItem(
-                            onClick = { menuOpen = false; dialog = FolderDialog.NewFolder },
+                            onClick = { menuOpen = false; setDialog(FolderDialog.NewFolder) },
                             icon = { Icon(MaterialSymbols.Rounded.Create_new_folder, contentDescription = null) },
                             text = { Text(stringResource(R.string.files_new_folder)) },
                         )
@@ -170,6 +192,11 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
                 onRangeEnd = viewModel::endRange,
             )
         }
+        androidx.compose.material3.SnackbarHost(
+            snackbarHost,
+            Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 96.dp),
+        )
+      }
     }
 
     when (val shown = dialog) {
@@ -179,28 +206,28 @@ fun FolderScreen(location: LibraryLocation, onOpen: (LibraryLocation) -> Unit, o
             label = stringResource(R.string.files_name),
             initial = "",
             confirmLabel = stringResource(R.string.home_folder_create),
-            onConfirm = { viewModel.createFolder(it); dialog = null },
-            onDismiss = { dialog = null },
+            onConfirm = { viewModel.createFolder(it); setDialog(null) },
+            onDismiss = { setDialog(null) },
         )
         is FolderDialog.Rename -> NameDialog(
             title = stringResource(R.string.files_rename),
             label = stringResource(R.string.files_name),
             initial = shown.entry.name,
             confirmLabel = stringResource(R.string.settings_save),
-            onConfirm = { viewModel.rename(shown.entry, it); viewModel.clearSelection(); dialog = null },
-            onDismiss = { dialog = null },
+            onConfirm = { viewModel.rename(shown.entry, it); viewModel.clearSelection(); setDialog(null) },
+            onDismiss = { setDialog(null) },
         )
         FolderDialog.Delete -> AlertDialog(
             modifier = Modifier.clickHaptics(),
-            onDismissRequest = { dialog = null },
+            onDismissRequest = { setDialog(null) },
             title = { Text(stringResource(R.string.files_delete_title, state.selection.size)) },
             text = { Text(stringResource(R.string.files_delete_body)) },
             confirmButton = {
-                TextButton(onClick = { viewModel.deleteSelected(); dialog = null }, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) {
+                TextButton(onClick = { viewModel.deleteSelected(); setDialog(null) }, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) {
                     Text(stringResource(R.string.files_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { dialog = null }, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) { Text(stringResource(R.string.home_delete_chat_cancel)) } },
+            dismissButton = { TextButton(onClick = { setDialog(null) }, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) { Text(stringResource(R.string.home_delete_chat_cancel)) } },
         )
     }
 }

@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -66,7 +68,7 @@ fun Option(
         color = container,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = if (selected) BorderStroke(SELECTED_BORDER, MaterialTheme.colorScheme.primary) else null,
-        modifier = Modifier.size(OPTION_SIZE).semantics { this.selected = selected }.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.985f),
+        modifier = Modifier.size(OPTION_SIZE).semantics { this.selected = selected; role = Role.RadioButton }.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.985f),
     ) {
         Box(contentAlignment = Alignment.Center) { content() }
     }

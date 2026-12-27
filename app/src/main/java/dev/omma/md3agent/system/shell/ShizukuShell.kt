@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -58,7 +60,16 @@ class ShizukuShell(context: Context) : Shell {
             else -> Unit
         }
         val remote = connect()
-        return runInterruptible(Dispatchers.IO) { ShellResult.fromBundle(remote.run(command, timeoutMs)) }
+        return try {
+            runInterruptible(Dispatchers.IO) { ShellResult.fromBundle(remote.run(command, timeoutMs)) }
+        } catch (e: CancellationException) {
+            // Interrupting our binder thread does not stop the command in
+            // the Shizuku process; ask it to kill the tree explicitly.
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { remote.killCurrent() }
+            }
+            throw e
+        }
     }
 
     private suspend fun connect(): IShellService = connectLock.withLock {
@@ -83,19 +94,37 @@ class ShizukuShell(context: Context) : Shell {
 
     private companion object {
         const val PROCESS_SUFFIX = "shell"
-        const val SERVICE_VERSION = 1
+        const val SERVICE_VERSION = 2
         const val PERMISSION_REQUEST = 4201
         const val BIND_TIMEOUT_MS = 15_000L
     }
 }
 
 class ShellUserService : IShellService.Stub() {
+    @Volatile
+    private var current: Process? = null
+
     override fun destroy() {
+        current?.let(ProcessRunner::killTree)
         exitProcess(0)
     }
 
-    override fun run(command: String, timeoutMs: Long) =
-        ProcessRunner.run(listOf(SYSTEM_SH, "-c", command), timeoutMs, workdir = SHELL_HOME).toBundle()
+    override fun killCurrent() {
+        current?.let(ProcessRunner::killTree)
+    }
+
+    override fun run(command: String, timeoutMs: Long): android.os.Bundle {
+        try {
+            return ProcessRunner.run(
+                listOf(SYSTEM_SH, "-c", command),
+                timeoutMs,
+                workdir = SHELL_HOME,
+                onStarted = { current = it },
+            ).toBundle()
+        } finally {
+            current = null
+        }
+    }
 
     private companion object {
         val SHELL_HOME = File("/data/local/tmp")

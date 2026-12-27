@@ -34,12 +34,27 @@ data class LibraryEntry(
 
 class InvalidFileNameException(name: String) : IllegalArgumentException("\"$name\" is not a valid file name")
 
+/** Undo token for a library deletion: where each item went in the trash. */
+data class DeletedFiles(val moves: List<Pair<File, File>>) {
+    val count: Int get() = moves.size
+}
+
+data class FileSearchHit(
+    val location: LibraryLocation,
+    val entry: LibraryEntry,
+    /** Text around the match when the file content matched, null for name matches. */
+    val snippet: String?,
+)
+
 class FileLibrary(
     private val resolver: ContentResolver,
     uploads: File,
     workspace: File,
     private val sentFiles: SentFiles,
     private val removalFallback: RemovalFallback = RemovalFallback.None,
+    /** When set, deletions move items here first so they can be undone. */
+    private val trashDir: File? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
     private val mimeTypeOf: (fileName: String) -> String = TextFormats::guessMimeType,
 ) {
     val uploads: File by lazy { uploads.apply { mkdirs() }.canonicalFile }
@@ -68,14 +83,15 @@ class FileLibrary(
             .map { it.file }
     }
 
-    suspend fun deleteMedia(targets: Collection<ViewableFile>) = withContext(Dispatchers.IO) {
+    suspend fun deleteMedia(targets: Collection<ViewableFile>): DeletedFiles? = withContext(Dispatchers.IO) {
+        purgeTrash()
         val paths = targets.map { it.file.path }.toSet()
         val hashes = targets.mapNotNull { contentHash(it.file) }.toSet()
-        val failures = mediaCandidates()
+        val doomed = mediaCandidates()
             .map { it.file.file }
             .filter { file -> file.path in paths || contentHash(file) in hashes }
-            .mapNotNull { file -> removeTree(file) }
-        failures.firstOrNull()?.let { throw it }
+            .distinctBy { it.path }
+        trashOrDelete(doomed)
     }
 
     suspend fun upload(uri: Uri, into: LibraryLocation): File = withContext(Dispatchers.IO) {
@@ -101,10 +117,131 @@ class FileLibrary(
         if (!source.renameTo(target)) throw IOException("Could not rename ${source.name}")
     }
 
-    suspend fun delete(location: LibraryLocation, entries: Collection<LibraryEntry>) = withContext(Dispatchers.IO) {
+    suspend fun delete(location: LibraryLocation, entries: Collection<LibraryEntry>): DeletedFiles? = withContext(Dispatchers.IO) {
+        purgeTrash()
         val folder = folderOf(location)
-        val failures = entries.filterNot { it.isReadOnly }.mapNotNull { entry -> removeTree(File(folder, entry.name)) }
-        failures.firstOrNull()?.let { throw it }
+        trashOrDelete(entries.filterNot { it.isReadOnly }.map { File(folder, it.name) })
+    }
+
+    /** Undo of [delete]/[deleteMedia]: moves everything back where it was. */
+    suspend fun restore(deleted: DeletedFiles) = withContext(Dispatchers.IO) {
+        deleted.moves.forEach { (original, trashed) ->
+            if (!trashed.exists()) return@forEach
+            original.parentFile?.mkdirs()
+            val target = if (original.exists()) freeName(original.parentFile ?: original, original.name) else original
+            moveTree(trashed, target)
+        }
+    }
+
+    /**
+     * Search both roots by file/folder name and by text content of small text
+     * files. Name matches come first, then newest first.
+     */
+    suspend fun search(query: String, limit: Int = SEARCH_LIMIT): List<FileSearchHit> = withContext(Dispatchers.IO) {
+        val needle = query.trim()
+        if (needle.isEmpty()) return@withContext emptyList()
+        val hits = mutableListOf<Pair<Boolean, FileSearchHit>>()
+        for (root in LibraryRoot.entries) {
+            val base = folderOf(LibraryLocation(root))
+            base.walkTopDown().maxDepth(MAX_SEARCH_DEPTH)
+                .onEnter { it == base || !it.name.startsWith(HIDDEN_PREFIX) }
+                .filter { it != base }
+                .forEach { file ->
+                    if (hits.size >= limit * SEARCH_SCAN_FACTOR) return@forEach
+                    val segments = file.parentFile?.relativeTo(base)?.path
+                        ?.split(File.separator)?.filter { it.isNotEmpty() }.orEmpty()
+                    val location = LibraryLocation(root, segments)
+                    when {
+                        file.name.contains(needle, ignoreCase = true) ->
+                            hits += true to FileSearchHit(location, file.toEntry(), snippet = null)
+                        file.isFile && file.length() in 1..MAX_SEARCH_TEXT_BYTES &&
+                            TextFormats.isText(mimeTypeOf(file.name), file.name) -> {
+                            val text = runCatching { file.readText() }.getOrNull()
+                            val at = text?.indexOf(needle, ignoreCase = true) ?: -1
+                            if (text != null && at >= 0) {
+                                hits += false to FileSearchHit(location, file.toEntry(), snippetAround(text, at, needle.length))
+                            }
+                        }
+                    }
+                }
+        }
+        hits.sortedWith(compareByDescending<Pair<Boolean, FileSearchHit>> { it.first }.thenByDescending { it.second.entry.modifiedAt })
+            .take(limit)
+            .map { it.second }
+    }
+
+    private fun snippetAround(text: String, at: Int, needleLength: Int): String {
+        val start = (at - SNIPPET_RADIUS).coerceAtLeast(0)
+        val end = (at + needleLength + SNIPPET_RADIUS).coerceAtMost(text.length)
+        val body = text.substring(start, end).replace(WHITESPACE, " ").trim()
+        return (if (start > 0) "…" else "") + body + if (end < text.length) "…" else ""
+    }
+
+    /**
+     * Moves [targets] into a fresh trash batch when a trash dir is configured
+     * (returning the undo token), otherwise deletes them for good. Items that
+     * cannot be moved fall back to deletion; a hard failure throws like before.
+     */
+    private suspend fun trashOrDelete(targets: List<File>): DeletedFiles? {
+        val existing = targets.filter { it.exists() }
+        // A path through a regular file can never exist, but deleting it is
+        // an error the caller must hear about (unlike an already-gone item).
+        val impossible = targets.filter { target ->
+            !target.exists() &&
+                generateSequence(target.parentFile) { it.parentFile }.any { it.isFile }
+        }
+        if (existing.isEmpty() && impossible.isEmpty()) return null
+        val trash = trashDir
+        if (trash == null) {
+            val failures = (existing + impossible).mapNotNull { removeTree(it) }
+            failures.firstOrNull()?.let { throw it }
+            return null
+        }
+        val batch = File(trash, "${clock()}-${existing.size}").apply { mkdirs() }
+        val moves = mutableListOf<Pair<File, File>>()
+        var failure: DeleteFailedException? = null
+        existing.forEachIndexed { index, file ->
+            val destination = File(batch, "$index-${file.name}")
+            val moved = runCatching { moveTree(file, destination) }.isSuccess && destination.exists() && !file.exists()
+            if (moved) {
+                moves += file to destination
+            } else {
+                // Cross-device or locked: fall back to the old delete path.
+                destination.deleteRecursively()
+                failure = failure ?: removeTree(file)
+            }
+        }
+        impossible.forEach { failure = failure ?: removeTree(it) }
+        failure?.let { if (moves.isEmpty()) throw it }
+        return moves.takeIf { it.isNotEmpty() }?.let(::DeletedFiles)
+    }
+
+    private fun moveTree(source: File, destination: File) {
+        destination.parentFile?.mkdirs()
+        if (source.renameTo(destination)) return
+        if (source.isDirectory) {
+            destination.mkdirs()
+            source.listFiles().orEmpty().forEach { moveTree(it, File(destination, it.name)) }
+            if (!source.delete()) throw IOException("Could not move ${source.path}")
+        } else {
+            source.inputStream().use { input -> destination.outputStream().use { input.copyTo(it) } }
+            if (!source.delete()) throw IOException("Could not move ${source.path}")
+        }
+    }
+
+    /** Trash batches older than the retention window are deleted for good. */
+    private fun purgeTrash() {
+        val trash = trashDir ?: return
+        val cutoff = clock() - TRASH_RETENTION_MS
+        trash.listFiles().orEmpty()
+            .filter { batch ->
+                if (!batch.isDirectory) return@filter false
+                // Batch names start with the deletion timestamp; fall back to
+                // mtime for anything not created by trashOrDelete.
+                val createdAt = batch.name.substringBefore('-').toLongOrNull() ?: batch.lastModified()
+                createdAt < cutoff
+            }
+            .forEach { it.deleteRecursively() }
     }
 
     private suspend fun removeTree(target: File): DeleteFailedException? =
@@ -194,6 +331,13 @@ class FileLibrary(
         const val HIDDEN_PREFIX = "."
         const val IMAGE_PREFIX = "image/"
         const val MAX_MEDIA_DEPTH = 6
+        const val MAX_SEARCH_DEPTH = 8
+        const val SEARCH_LIMIT = 100
+        const val SEARCH_SCAN_FACTOR = 4
+        const val MAX_SEARCH_TEXT_BYTES = 512L * 1024
+        const val SNIPPET_RADIUS = 60
+        const val TRASH_RETENTION_MS = 7L * 24 * 60 * 60 * 1000
+        val WHITESPACE = Regex("\\s+")
         const val FALLBACK_NAME = "file"
         const val HASH_ALGORITHM = "SHA-256"
         const val HASH_BUFFER_BYTES = 64 * 1024

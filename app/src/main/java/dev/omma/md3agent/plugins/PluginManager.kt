@@ -36,8 +36,10 @@ data class InstalledPlugin(
 )
 
 /**
- * Installed plugins live as `<id>.sparkplugin` manifests in
- * `filesDir/plugins/`, with enable/disable state in `plugins/state.json`.
+ * Installed plugins live as `<id>.plugin` manifests in `filesDir/plugins/`,
+ * with enable/disable state in `plugins/state.json`. The legacy
+ * `.sparkplugin` extension is still read (and accepted on install) so old
+ * plugin files keep working; new installs are stored as `.plugin`.
  * Enabled plugins expose their tools to the model through [ToolSource],
  * exactly like MCP servers; disabling one unregisters its tools at once.
  */
@@ -74,14 +76,21 @@ class PluginManager(
         loadJob.join()
     }
 
-    /** Installs (or updates) a plugin from manifest bytes, e.g. a picked file. */
+    /**
+     * Installs (or updates) a plugin from manifest bytes, e.g. a picked
+     * file. When [source] carries a file extension it must be `.plugin`
+     * (or legacy `.sparkplugin`); extensionless sources (backup import)
+     * are validated by content alone.
+     */
     suspend fun install(bytes: ByteArray, source: String): InstalledPlugin {
+        PluginFiles.requireSupportedName(source)
         val manifest = PluginManifests.parse(bytes)
         if (BuiltInPlugins.byId(manifest.id) != null) {
             throw PluginException("\"${manifest.id}\" is a built-in plugin id")
         }
         return withContext(Dispatchers.IO) {
             directory.mkdirs()
+            File(directory, "${manifest.id}$LEGACY_EXTENSION").delete()
             val target = File(directory, "${manifest.id}$EXTENSION")
             val temp = File(directory, "${manifest.id}.tmp")
             temp.writeBytes(bytes)
@@ -106,12 +115,24 @@ class PluginManager(
         if (url.scheme != "https" || !PluginManifests.isPublicHost(url.host)) {
             throw PluginException("Plugin address must be https on a public host")
         }
+        PluginFiles.requireSupportedName(url.encodedPath)
         val text = httpClients.fast(DOWNLOAD_TIMEOUT_MS).fetchText(
             Request.Builder().url(url).header("User-Agent", USER_AGENT).build(),
             maxChars = PluginManifest.MAX_MANIFEST_BYTES,
             maxBytes = PluginManifest.MAX_MANIFEST_BYTES.toLong(),
         )
         return install(text.encodeToByteArray(), source = url.toString())
+    }
+
+    /**
+     * Everything a full backup needs: user plugin manifests (re-encoded,
+     * so the backup does not depend on the on-disk extension) plus the
+     * enabled state of built-in plugins.
+     */
+    suspend fun exportForBackup(): Pair<List<InstalledPlugin>, Map<String, Boolean>> {
+        awaitReady()
+        val all = _plugins.value
+        return all.filter { !it.builtIn } to all.filter { it.builtIn }.associate { it.manifest.id to it.enabled }
     }
 
     suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
@@ -127,6 +148,7 @@ class PluginManager(
     suspend fun uninstall(id: String) = withContext(Dispatchers.IO) {
         if (BuiltInPlugins.byId(id) != null) throw PluginException("Built-in plugins can be disabled, not removed")
         File(directory, "$id$EXTENSION").delete()
+        File(directory, "$id$LEGACY_EXTENSION").delete()
         val state = readState().toMutableMap()
         state.remove(id)
         writeState(state)
@@ -137,8 +159,12 @@ class PluginManager(
         directory.mkdirs()
         val state = readState()
         val errors = mutableListOf<String>()
-        val installed = directory.listFiles { file -> file.name.endsWith(EXTENSION) }
+        val installed = directory.listFiles { file -> PluginFiles.isPluginFileName(file.name) }
             .orEmpty()
+            // A .plugin and a legacy .sparkplugin for the same id: the new
+            // extension wins, the legacy copy is ignored.
+            .sortedByDescending { !PluginFiles.isLegacyFileName(it.name) }
+            .distinctBy { it.name.removeSuffix(LEGACY_EXTENSION).removeSuffix(EXTENSION) }
             .mapNotNull { file ->
                 runCatching {
                     val manifest = PluginManifests.parse(file.readBytes())
@@ -194,7 +220,8 @@ class PluginManager(
         const val TAG = "PluginManager"
         const val PLUGINS_DIR = "plugins"
         const val STATE_FILE = "state.json"
-        const val EXTENSION = ".sparkplugin"
+        const val EXTENSION = ".plugin"
+        const val LEGACY_EXTENSION = ".sparkplugin"
         const val DOWNLOAD_TIMEOUT_MS = 15_000L
         const val USER_AGENT = "SparkAndroid/0.9.9 (plugin install)"
     }

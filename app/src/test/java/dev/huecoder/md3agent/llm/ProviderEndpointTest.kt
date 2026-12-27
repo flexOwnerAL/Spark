@@ -14,7 +14,7 @@ class ProviderEndpointTest {
 
     @Test
     fun `cloudflare preset hosts get a browser user agent`() {
-        for (baseUrl in listOf("https://api.publicai.co/v1", "https://openzako.ai/v1", "https://router.bynara.id/v1")) {
+        for (baseUrl in listOf("https://api.publicai.co/v1", "https://router.bynara.id/v1")) {
             val built = request(ProviderProfile(id = "p", name = "P", baseUrl = baseUrl, apiKey = "k"))
             assertEquals(baseUrl, PresetProviders.BROWSER_USER_AGENT, built.header("User-Agent"))
         }

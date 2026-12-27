@@ -41,8 +41,8 @@ object AppNotifications {
     const val EXTRA_PROMPT_ID = "dev.omma.md3agent.extra.NOTIFICATION_PROMPT_ID"
     const val EXTRA_ANSWER = "dev.omma.md3agent.extra.NOTIFICATION_ANSWER"
     const val REPLY_KEY = "typed_answer"
-    private const val APPROVAL_URI = "md3agent://approval/"
-    private const val ANSWER_URI = "md3agent://answer/"
+    private const val APPROVAL_URI = "spark://approval/"
+    private const val ANSWER_URI = "spark://answer/"
 
     fun registerChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return

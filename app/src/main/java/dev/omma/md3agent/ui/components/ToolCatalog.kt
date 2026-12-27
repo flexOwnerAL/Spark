@@ -78,6 +78,10 @@ import dev.omma.md3agent.tools.reminders.CancelReminderTool
 import dev.omma.md3agent.tools.reminders.ListRemindersTool
 import dev.omma.md3agent.tools.reminders.SetAlarmTool
 import dev.omma.md3agent.tools.reminders.SetReminderTool
+import dev.omma.md3agent.tools.image.GenerateImageTool
+import dev.omma.md3agent.tools.schedule.CancelScheduledTaskTool
+import dev.omma.md3agent.tools.schedule.ListScheduledTasksTool
+import dev.omma.md3agent.tools.schedule.ScheduleTaskTool
 import dev.omma.md3agent.tools.reminders.SetTimerTool
 import dev.omma.md3agent.tools.phone.PhoneActionTool
 import dev.omma.md3agent.tools.phone.PhoneScreenTool
@@ -186,6 +190,10 @@ object ToolCatalog {
         GeneratePasswordTool.NAME to known(ToolCategory.UTILITY, MaterialSymbols.Rounded.Key, R.string.tools_password_title, R.string.tools_password_summary),
         DateTimeTool.NAME to known(ToolCategory.TIME, MaterialSymbols.Rounded.Schedule, R.string.tools_datetime_title, R.string.tools_datetime_summary),
         MakeQrCodeTool.NAME to known(ToolCategory.UTILITY, MaterialSymbols.Rounded.Image, R.string.tools_qr_title, R.string.tools_qr_summary),
+        GenerateImageTool.NAME to ToolInfo(MaterialSymbols.Rounded.Image, UiText.Raw("Генерация картинок"), UiText.Raw("Рисует картинку через image-модель провайдера"), ToolCategory.UTILITY),
+        ScheduleTaskTool.NAME to ToolInfo(MaterialSymbols.Rounded.Schedule, UiText.Raw("Задача по расписанию"), UiText.Raw("Агент выполняет промпт по расписанию"), ToolCategory.TIME),
+        ListScheduledTasksTool.NAME to ToolInfo(MaterialSymbols.Rounded.Schedule, UiText.Raw("Список задач"), UiText.Raw("Задачи агента по расписанию"), ToolCategory.TIME),
+        CancelScheduledTaskTool.NAME to ToolInfo(MaterialSymbols.Rounded.Schedule, UiText.Raw("Отменить задачу"), UiText.Raw("Удаляет задачу по расписанию"), ToolCategory.TIME),
         WikipediaTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Menu_book, R.string.tools_wikipedia_title, R.string.tools_wikipedia_summary),
         DictionaryTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Translate, R.string.tools_dictionary_title, R.string.tools_dictionary_summary),
         GeocodeTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Public, R.string.tools_geocode_title, R.string.tools_geocode_summary),

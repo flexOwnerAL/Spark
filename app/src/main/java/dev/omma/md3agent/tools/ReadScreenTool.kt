@@ -10,6 +10,10 @@ class ReadScreenTool(
     private val screen: ScreenContextStore,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : Tool {
+    // Reads the same one screen the phone tools drive; another chat moving
+    // it mid-read would hand this chat a stranger's screen.
+    override val exclusivePhone = true
+
     override val spec = ToolSpec(
         name = NAME,
         description = "Reads the screen the user had open when the assistant was invoked: the app and its text and elements. " +

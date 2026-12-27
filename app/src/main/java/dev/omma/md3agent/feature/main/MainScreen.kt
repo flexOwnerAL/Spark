@@ -59,12 +59,15 @@ fun MainScreen(
     onOpenMessage: (chatId: String, messageId: String) -> Unit,
     onOpenFolder: (LibraryRoot) -> Unit,
     onOpenMedia: () -> Unit,
+    onOpenLocation: (dev.omma.md3agent.data.files.LibraryLocation) -> Unit = { onOpenFolder(it.root) },
     onOpenCollection: (ChatFilter) -> Unit,
     settingsDestinations: SettingsDestinations,
 ) {
     val container = (LocalContext.current.applicationContext as App).container
     val hasProvider by remember(container) { container.settings.settings.map { it.providers.isNotEmpty() } }
         .collectAsStateWithLifecycle(initialValue = true)
+    val navLabels by remember(container) { container.settings.settings.map { it.ui.navLabels } }
+        .collectAsStateWithLifecycle(initialValue = dev.omma.md3agent.data.settings.NavLabelStyle.SELECTED)
     val pager = rememberPagerState { MainTab.entries.size }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -86,9 +89,14 @@ fun MainScreen(
     val thresholdPx = with(LocalDensity.current) { COLLAPSE_DISTANCE.toPx() }
     val collapseOnScroll = remember(thresholdPx) { CollapseOnScroll(thresholdPx) { expanded = it } }
 
+    var searchRequests by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(request) {
         when (request ?: return@LaunchedEffect) {
             LaunchTarget.NEW_CHAT -> if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
+            LaunchTarget.SEARCH -> {
+                open(MainTab.CHATS)
+                searchRequests++
+            }
             LaunchTarget.FILES -> open(MainTab.FILES)
             LaunchTarget.SETTINGS -> open(MainTab.SETTINGS)
         }
@@ -139,14 +147,16 @@ fun MainScreen(
                             onOpenSettings = { open(MainTab.SETTINGS) },
                             onOpenLibrary = { open(MainTab.FILES) },
                             onOpenDrawer = { scope.launch { drawerState.open() } },
+                            searchRequests = searchRequests,
                         )
-                        MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia)
+                        MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia, onOpenLocation = onOpenLocation)
                         MainTab.SETTINGS -> SettingsScreen(destinations = settingsDestinations)
                     }
                 }
                 MainNavBar(
                     selected = tab,
                     expanded = expanded,
+                    navLabels = navLabels,
                     onSelect = { target -> if (target == tab) reselects.tryEmit(target) else open(target) },
                     onNewChat = {
                         haptics.tap()

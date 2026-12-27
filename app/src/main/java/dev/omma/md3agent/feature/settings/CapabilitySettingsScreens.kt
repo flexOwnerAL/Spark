@@ -23,59 +23,10 @@ import com.composables.icons.materialsymbols.rounded.Tune
 import dev.omma.md3agent.App
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.ToolPermission
-import dev.omma.md3agent.feature.chat.BUILT_IN_QUICK_ACTIONS
 import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.SettingsScaffold
 import dev.omma.md3agent.ui.components.appViewModel
 import dev.omma.md3agent.ui.components.morphPress
-
-/**
- * Settings › Capabilities › Prompt templates: which built-in templates are
- * kept and the user's own templates. (The quick-action chips above the
- * composer were removed; the templates themselves stay.)
- */
-@Composable
-fun TemplatesSettingsScreen(onBack: () -> Unit) {
-    val viewModel = appViewModel { SettingsViewModel(it.settings) }
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-
-    SettingsScaffold(stringResource(R.string.settings_templates), onBack) { padding ->
-        val current = settings ?: return@SettingsScaffold
-        Column(Modifier.settingsPage(padding)) {
-            SectionHeader(stringResource(R.string.prompt_templates_title), topPadding = 8.dp)
-            CardGroup {
-                quickActionCards(current.chat, viewModel::updateChat)
-            }
-
-            SectionHeader(stringResource(R.string.templates_section_builtin))
-            SectionCaption(stringResource(R.string.templates_builtin_summary))
-            CardGroup {
-                BUILT_IN_QUICK_ACTIONS.forEach { action ->
-                    card(action.key) { shape ->
-                        SwitchCard(
-                            icon = action.icon,
-                            title = stringResource(action.labelRes),
-                            summary = stringResource(action.promptRes),
-                            checked = action.key !in current.chat.hiddenBuiltInTemplates,
-                            onCheckedChange = { shown ->
-                                viewModel.updateChat { chat ->
-                                    chat.copy(
-                                        hiddenBuiltInTemplates = if (shown) {
-                                            chat.hiddenBuiltInTemplates - action.key
-                                        } else {
-                                            chat.hiddenBuiltInTemplates + action.key
-                                        },
-                                    )
-                                }
-                            },
-                            shape = shape,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * Settings › Capabilities › Tool permission presets: set every tool's

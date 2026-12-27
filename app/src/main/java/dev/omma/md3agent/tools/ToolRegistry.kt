@@ -6,7 +6,10 @@ import dev.omma.md3agent.data.settings.ToolSettings
 import dev.omma.md3agent.llm.ToolCall
 import dev.omma.md3agent.llm.ToolSpec
 import dev.omma.md3agent.net.HttpStatusException
+import dev.omma.md3agent.tools.system.RunPythonTool
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.serialization.SerializationException
@@ -24,6 +27,9 @@ class ToolRegistry(private val builtIn: List<Tool>, private val sources: List<To
     private val json = Json { ignoreUnknownKeys = true }
     private val builtInByName = builtIn.associateBy { it.spec.name }
     private val cache = ToolCache()
+
+    /** One physical screen: phone-driving tools never run for two chats at once. */
+    private val phoneMutex = Mutex()
 
     /** Built-in tool count, without MCP/plugin tools. */
     val builtInCount: Int get() = builtIn.size
@@ -55,7 +61,26 @@ class ToolRegistry(private val builtIn: List<Tool>, private val sources: List<To
             ?: return ToolOutcome.error("Arguments are not a JSON object: ${call.arguments.take(ARGUMENT_PREVIEW_CHARS)}")
         val cacheKey = if (tool.cacheTtlMs > 0) "${call.name}\n${tool.cacheKey(arguments, settings)}" else null
         cacheKey?.let { cache.get(it) }?.let { return it }
-        val outcome = try {
+        // Queueing for the phone happens outside the tool timeout: waiting
+        // for another chat to finish driving is not this call hanging.
+        val outcome = if (tool.exclusivePhone || (call.name == RunPythonTool.NAME && RunPythonTool.usesPhone(arguments))) {
+            phoneMutex.withLock { executeCatching(tool, call, arguments, settings, context) }
+        } else {
+            executeCatching(tool, call, arguments, settings, context)
+        }
+        val capped = outcome.capped()
+        cacheKey?.let { cache.put(it, capped, tool.cacheTtlMs) }
+        return capped
+    }
+
+    private suspend fun executeCatching(
+        tool: Tool,
+        call: ToolCall,
+        arguments: JsonObject,
+        settings: ToolSettings,
+        context: ToolContext,
+    ): ToolOutcome {
+        return try {
             withTimeout(tool.timeoutMs) { tool.execute(arguments, settings, context) }
         } catch (e: TimeoutCancellationException) {
             ToolOutcome.error("Tool did not respond within ${tool.timeoutMs / MS_PER_SECOND} s")
@@ -75,8 +100,6 @@ class ToolRegistry(private val builtIn: List<Tool>, private val sources: List<To
             Log.w(TAG, "Tool ${call.name} failed", e)
             ToolOutcome.error("Tool failed: ${e.message ?: e.javaClass.simpleName}")
         }
-        cacheKey?.let { cache.put(it, outcome, tool.cacheTtlMs) }
-        return outcome
     }
 
     suspend fun awaitReady() = sources.forEach { source -> runCatching { source.awaitReady() } }

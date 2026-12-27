@@ -49,8 +49,14 @@ class RunCommandTool(private val access: ShellAccess) : Tool {
 
     private fun ShellResult.describe(timeoutSeconds: Long): String = buildString {
         if (timedOut) appendLine("Killed after $timeoutSeconds s without finishing") else appendLine("Exit code: ${exitCode ?: "unknown"}")
-        if (stdout.isNotEmpty()) append("stdout:\n").appendLine(stdout.clipped())
-        if (stderr.isNotEmpty()) append("stderr:\n").appendLine(stderr.clipped())
+        if (stdout.isNotEmpty() || stdoutTruncated) {
+            append("stdout:\n").appendLine(stdout.clipped())
+            if (stdoutTruncated) appendLine("…[stdout truncated by the capture cap; only the beginning was kept, redirect to a file and read it in parts for the rest]")
+        }
+        if (stderr.isNotEmpty() || stderrTruncated) {
+            append("stderr:\n").appendLine(stderr.clipped())
+            if (stderrTruncated) appendLine("…[stderr truncated by the capture cap; only the beginning was kept]")
+        }
         if (stdout.isEmpty() && stderr.isEmpty()) appendLine("No output")
     }.trimEnd()
 

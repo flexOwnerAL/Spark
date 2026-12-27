@@ -127,6 +127,33 @@ class SettingsRepository(
         }
     }
 
+    /**
+     * Replaces the whole provider list plus the active/remembered model
+     * selection in one edit. Used by full-backup import, which merges the
+     * existing API keys back in before calling this (backups carry none).
+     */
+    suspend fun replaceProviders(
+        providers: List<ProviderProfile>,
+        activeSelection: ModelSelection?,
+        rememberedModels: Map<String, RememberedModel>,
+    ) = store.edit { prefs ->
+        prefs[Keys.PROVIDERS_ENCRYPTED] = cipher.encrypt(json.encodeToString(providerListSerializer, providers))
+        writeRemembered(prefs, rememberedModels.filterKeys { id -> providers.any { it.id == id } })
+        val selection = activeSelection?.takeIf { chosen -> providers.any { it.id == chosen.providerId } }
+        if (selection == null) {
+            prefs.remove(Keys.ACTIVE_PROVIDER)
+            prefs.remove(Keys.ACTIVE_MODEL)
+            prefs.remove(Keys.ACTIVE_REASONING)
+        } else {
+            prefs[Keys.ACTIVE_PROVIDER] = selection.providerId
+            prefs[Keys.ACTIVE_MODEL] = selection.modelId
+            val effort = selection.reasoningEffort
+            if (effort == null) prefs.remove(Keys.ACTIVE_REASONING) else prefs[Keys.ACTIVE_REASONING] = effort.wireName
+        }
+        // Imported providers count as seeded: never re-add presets over them.
+        prefs[Keys.PRESET_PROVIDERS_SEEDED] = true
+    }
+
     suspend fun setActiveSelection(selection: ModelSelection) = store.edit { prefs ->
         val remembered = decodeRemembered(prefs).toMutableMap()
         activeSelectionOf(prefs)?.let { previous -> remembered.putIfAbsent(previous.providerId, RememberedModel.of(previous)) }

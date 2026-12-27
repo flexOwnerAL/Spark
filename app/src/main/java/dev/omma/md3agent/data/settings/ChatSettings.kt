@@ -7,17 +7,24 @@ data class ChatSettings(
     val showTokenUsage: Boolean = false,
     val showContext: Boolean = false,
     val autoTitle: Boolean = true,
-    val autoRetry: Boolean = false,
+    /** Transient provider/network failures retry on their own; on by default. */
+    val autoRetry: Boolean = true,
+    /** Summarize older history automatically as the context window fills. */
+    val autoCompactContext: Boolean = true,
+    /** Output cap sent to the provider; null keeps the provider/model default. */
+    val maxOutputTokens: Int? = null,
+    /** Sampling temperature 0..2; null keeps the provider/model default. */
+    val temperature: Float? = null,
+    /** Tool rounds allowed in one reply before it stops and asks to continue. */
+    val maxToolRounds: Int = DEFAULT_MAX_TOOL_ROUNDS,
+    /** Cumulative prompt+completion tokens for one reply's tool loop; 0 = no cap. */
+    val maxToolLoopTokens: Int = DEFAULT_MAX_TOOL_LOOP_TOKENS,
     val attachMenu: AttachMenuStyle = AttachMenuStyle.COMPACT,
     val header: ChatHeaderStyle = ChatHeaderStyle.COMPACT,
     val headerOptions: ChatHeaderOptions = ChatHeaderOptions(),
     val contextDisplay: ContextDisplay = ContextDisplay.NUMBERS,
-    /** Quick prompt chips above the composer. */
-    val showQuickActions: Boolean = false,
-    /** User-added prompt templates, shown after the built-in quick actions. */
-    val customPromptTemplates: List<String> = emptyList(),
-    /** Keys of built-in quick actions the user hid (see QuickActions built-ins). */
-    val hiddenBuiltInTemplates: Set<String> = emptySet(),
+    /** Composer (message input) look and behaviour. */
+    val composer: ComposerOptions = ComposerOptions(),
     /** Tap gestures on messages. */
     val gestures: ChatGestures = ChatGestures(),
     /** Format the chat-export settings page shares/saves chats in. */
@@ -35,6 +42,11 @@ data class ChatSettings(
     }
 
     private fun contextWindowKey(selection: ModelSelection) = "${selection.providerId}:${selection.modelId}"
+
+    companion object {
+        const val DEFAULT_MAX_TOOL_ROUNDS = 25
+        const val DEFAULT_MAX_TOOL_LOOP_TOKENS = 1_500_000
+    }
 }
 
 /** What a tap gesture on a message does. EDIT only applies to own messages. */
@@ -81,8 +93,8 @@ data class ChatHeaderOptions(
     val showAvatar: Boolean = true,
     val showBackButton: Boolean = true,
     val showMenuButton: Boolean = true,
-    /** Context meter in the header itself (the menu entry stays regardless). */
-    val showContext: Boolean = true,
+    /** Title text size multiplier, [MIN_TITLE_SCALE]..[MAX_TITLE_SCALE]. */
+    val titleScale: Float = 1f,
     val background: HeaderBackground = HeaderBackground.FADE,
     val size: HeaderSize = HeaderSize.MEDIUM,
     /** Corner shape of the floating header. */
@@ -109,7 +121,12 @@ data class ChatHeaderOptions(
 
     val clampedFadeHeightDp: Int get() = fadeHeightDp.coerceIn(MIN_FADE_HEIGHT_DP, MAX_FADE_HEIGHT_DP)
 
+    val clampedTitleScale: Float
+        get() = if (titleScale.isFinite()) titleScale.coerceIn(MIN_TITLE_SCALE, MAX_TITLE_SCALE) else 1f
+
     companion object {
+        const val MIN_TITLE_SCALE = 0.8f
+        const val MAX_TITLE_SCALE = 1.3f
         const val MIN_OPACITY = 0.35f
         const val MAX_OPACITY = 1f
         const val MIN_FADE_STRENGTH = 0f
@@ -278,7 +295,7 @@ data class ChatLayout(
     val composerOffsetXDp: Int = 0,
     val messagesScale: Float = 1f,
     val messagesOffsetXDp: Int = 0,
-    /** Order of header parts in the compact header. */
+    /** Order of header parts; applied by every header style. */
     val headerOrder: List<HeaderPart> = listOf(HeaderPart.BACK, HeaderPart.TITLE, HeaderPart.MENU),
 ) {
     fun normalizedOrder(): List<HeaderPart> =
@@ -287,3 +304,54 @@ data class ChatLayout(
 
 @Serializable
 enum class HeaderPart { BACK, TITLE, MENU }
+
+/**
+ * Composer (message input) customisation. Defaults reproduce the original
+ * pill composer, so a stored ChatSettings JSON without this object renders
+ * unchanged. CUSTOM background uses [backgroundArgb].
+ */
+@Serializable
+data class ComposerOptions(
+    val shape: ComposerShape = ComposerShape.PILL,
+    /** Corner radius for ROUNDED and for the stacked (multi-line) pill, in dp. */
+    val cornerRadiusDp: Int = DEFAULT_CORNER_RADIUS_DP,
+    val background: ComposerBackground = ComposerBackground.SURFACE,
+    val backgroundArgb: Long? = null,
+    /** Outline around the composer. */
+    val border: Boolean = false,
+    /** Input text size multiplier, [MIN_TEXT_SCALE]..[MAX_TEXT_SCALE]. */
+    val textScale: Float = 1f,
+    /** Visible input lines before it scrolls, [MIN_MAX_LINES]..[MAX_MAX_LINES]. */
+    val maxLines: Int = DEFAULT_MAX_LINES,
+    val showAttachButton: Boolean = true,
+    /** When off, an empty composer shows a disabled send button instead of the mic. */
+    val showMicButton: Boolean = true,
+    val sendStyle: ComposerSendStyle = ComposerSendStyle.FILLED,
+    /** Custom placeholder; empty means the stock one. */
+    val placeholder: String = "",
+) {
+    val clampedCornerRadiusDp: Int get() = cornerRadiusDp.coerceIn(MIN_CORNER_RADIUS_DP, MAX_CORNER_RADIUS_DP)
+    val clampedTextScale: Float
+        get() = if (textScale.isFinite()) textScale.coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE) else 1f
+    val clampedMaxLines: Int get() = maxLines.coerceIn(MIN_MAX_LINES, MAX_MAX_LINES)
+
+    companion object {
+        const val MIN_CORNER_RADIUS_DP = 8
+        const val MAX_CORNER_RADIUS_DP = 36
+        const val DEFAULT_CORNER_RADIUS_DP = 28
+        const val MIN_TEXT_SCALE = 0.85f
+        const val MAX_TEXT_SCALE = 1.3f
+        const val MIN_MAX_LINES = 2
+        const val MAX_MAX_LINES = 12
+        const val DEFAULT_MAX_LINES = 8
+    }
+}
+
+@Serializable
+enum class ComposerShape { PILL, ROUNDED, SQUARE }
+
+@Serializable
+enum class ComposerBackground { SURFACE, ACCENT, TRANSLUCENT, INVERSE, CUSTOM }
+
+@Serializable
+enum class ComposerSendStyle { FILLED, TONAL, PLAIN }

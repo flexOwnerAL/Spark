@@ -26,6 +26,20 @@ import java.util.UUID
 
 data class ChatBranch(val messages: List<MessageEntity>, val versions: Map<String, MessageVersions>)
 
+/** Everything needed to undo one message/reply deletion exactly. */
+data class DeletedMessages(
+    val chatId: String,
+    val rows: List<MessageEntity>,
+    val childParents: Map<String, String?>,
+    val previousLeafId: String?,
+)
+
+/** Undo snapshot for a deleted folder: the folder plus the chats that were in it. */
+data class DeletedFolder(val folder: FolderEntity, val chatIds: List<String>)
+
+/** Undo snapshot for a deleted project: project, its files and its chats. */
+data class DeletedProject(val project: ProjectEntity, val files: List<ProjectFileEntity>, val chatIds: List<String>)
+
 class ChatRepository(
     private val chatDao: ChatDao,
     private val messageDao: MessageDao,
@@ -47,7 +61,12 @@ class ChatRepository(
 
     suspend fun searchChatIds(query: String): Set<String> = chatDao.search(CaseBlindPattern.containing(query)).toSet()
 
-    suspend fun searchMessages(query: String, limit: Int): List<MessageHit> = chatDao.searchMessages(CaseBlindPattern.containing(query), limit)
+    suspend fun searchMessages(query: String, limit: Int, offset: Int = 0): List<MessageHit> =
+        chatDao.searchMessages(CaseBlindPattern.containing(query), limit, offset)
+
+    suspend fun pin(chatIds: Collection<String>) = chatDao.setPinned(chatIds.toList(), clock())
+
+    suspend fun unpin(chatIds: Collection<String>) = chatDao.setPinned(chatIds.toList(), null)
 
     val trashEvents: SharedFlow<Set<String>> get() = _trashEvents
 
@@ -112,6 +131,33 @@ class ChatRepository(
         return edited
     }
 
+    /**
+     * Deletes one message, or every row of one reply when [messageIds] holds
+     * them all. Children are re-linked to the deleted rows' parent; attachment
+     * files are kept so [restoreMessages] (undo) brings the message back whole.
+     * Returns the undo snapshot, or null when nothing matched.
+     */
+    suspend fun deleteMessages(chatId: String, messageIds: Collection<String>): DeletedMessages? {
+        val nodes = messageDao.nodes(chatId)
+        val leafId = messageDao.leafOf(chatId)
+        val plan = MessageDeletion.plan(nodes, messageIds, leafId) ?: return null
+        val rows = messageIds.mapNotNull { messageDao.get(it) }.sortedBy { it.createdAt }
+        if (rows.isEmpty()) return null
+        messageDao.deleteAndReparent(
+            chatId = chatId,
+            ids = rows.map { it.id },
+            childIds = plan.childParents.keys.toList(),
+            parentId = plan.parentId,
+            leafWasDeleted = plan.leafWasDeleted,
+            at = clock(),
+        )
+        return DeletedMessages(chatId, rows, plan.childParents, leafId)
+    }
+
+    suspend fun restoreMessages(deleted: DeletedMessages) {
+        messageDao.restoreDeleted(deleted.chatId, deleted.rows, deleted.childParents, deleted.previousLeafId, clock())
+    }
+
     suspend fun selectVersion(chatId: String, messageId: String) {
         chatDao.setLeaf(chatId, MessageBranches.newestLeaf(messageDao.nodes(chatId), messageId))
     }
@@ -130,6 +176,7 @@ class ChatRepository(
             titleSource = TitleSource.USER,
             archivedAt = null,
             trashedAt = null,
+            pinnedAt = null,
             leafId = copies.last().id,
         )
         messageDao.fork(fork, copies)
@@ -181,7 +228,18 @@ class ChatRepository(
     suspend fun updateFolder(folderId: String, name: String, look: FolderLook) =
         folderDao.update(folderId, name.trim(), look.glyph?.key, look.tint.key)
 
-    suspend fun deleteFolder(folderId: String) = folderDao.delete(folderId)
+    /** Deletes the folder (its chats just leave it) and returns the undo snapshot, if it existed. */
+    suspend fun deleteFolder(folderId: String): DeletedFolder? {
+        val folder = folderDao.get(folderId) ?: return null
+        val chatIds = chatDao.idsInFolder(folderId)
+        folderDao.delete(folderId)
+        return DeletedFolder(folder, chatIds)
+    }
+
+    suspend fun restoreFolder(deleted: DeletedFolder) {
+        folderDao.insert(deleted.folder)
+        if (deleted.chatIds.isNotEmpty()) chatDao.moveToFolder(deleted.chatIds, deleted.folder.id)
+    }
 
     suspend fun moveToProject(chatIds: Collection<String>, projectId: String?) = chatDao.moveToProject(chatIds.toList(), projectId)
 
@@ -203,8 +261,23 @@ class ChatRepository(
     suspend fun updateProject(projectId: String, name: String, instructions: String, look: FolderLook) =
         projectDao.update(projectId, name.trim(), instructions.trim(), look.glyph?.key, look.tint.key, clock())
 
-    /** Chats of the project stay and just leave it (FK SET_NULL); its files are dropped (CASCADE). */
-    suspend fun deleteProject(projectId: String) = projectDao.delete(projectId)
+    /**
+     * Chats of the project stay and just leave it (FK SET_NULL); its files are
+     * dropped (CASCADE). Returns the undo snapshot, if the project existed.
+     */
+    suspend fun deleteProject(projectId: String): DeletedProject? {
+        val project = projectDao.get(projectId) ?: return null
+        val files = projectDao.files(projectId)
+        val chatIds = chatDao.idsInProject(projectId)
+        projectDao.delete(projectId)
+        return DeletedProject(project, files, chatIds)
+    }
+
+    suspend fun restoreProject(deleted: DeletedProject) {
+        projectDao.insert(deleted.project)
+        deleted.files.forEach { projectDao.insertFile(it) }
+        if (deleted.chatIds.isNotEmpty()) chatDao.moveToProject(deleted.chatIds, deleted.project.id)
+    }
 
     suspend fun addProjectFile(projectId: String, name: String, content: String): ProjectFileEntity {
         val file = ProjectFileEntity(
@@ -219,6 +292,9 @@ class ChatRepository(
     }
 
     suspend fun deleteProjectFile(fileId: String) = projectDao.deleteFile(fileId)
+
+    /** Undo for [deleteProjectFile]: the same row goes back in. */
+    suspend fun restoreProjectFile(file: ProjectFileEntity) = projectDao.insertFile(file)
 
     /**
      * The next chat created from the composer belongs to this project. The chat row

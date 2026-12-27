@@ -37,7 +37,8 @@ class McpSignIn(private val oauth: McpOAuth, private val settings: SettingsRepos
         }
     }
 
-    fun isCallback(uri: Uri?): Boolean = uri?.scheme == REDIRECT_SCHEME && uri.host == REDIRECT_HOST
+    fun isCallback(uri: Uri?): Boolean =
+        (uri?.scheme == REDIRECT_SCHEME || uri?.scheme == LEGACY_REDIRECT_SCHEME) && uri.host == REDIRECT_HOST
 
     suspend fun complete(uri: Uri) {
         val signIn = pending.getAndSet(null) ?: return
@@ -69,7 +70,8 @@ class McpSignIn(private val oauth: McpOAuth, private val settings: SettingsRepos
     private class PendingSignIn(val serverId: String, val server: AuthServer, val client: OAuthClient, val pkce: Pkce, val state: String)
 
     companion object {
-        private const val REDIRECT_SCHEME = "md3agent"
+        private const val REDIRECT_SCHEME = "spark"
+        private const val LEGACY_REDIRECT_SCHEME = "md3agent"
         private const val REDIRECT_HOST = "oauth"
         private const val REDIRECT_URI = "$REDIRECT_SCHEME://$REDIRECT_HOST/callback"
         private const val CLIENT_NAME = "MD3 Agent"

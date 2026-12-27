@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Call_split
 import com.composables.icons.materialsymbols.rounded.Content_copy
+import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Edit
 import com.composables.icons.materialsymbols.rounded.Error
 import com.composables.icons.materialsymbols.rounded.Refresh
@@ -73,7 +74,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
 
-private val ActionTouchSize = 36.dp
+private val ActionTouchSize = 48.dp
 private val ActionIconSize = 18.dp
 private const val DISABLED_ACTION_ALPHA = 0.38f
 
@@ -84,6 +85,7 @@ fun UserMessage(
     modifier: Modifier = Modifier,
     onEdit: ((ChatItem.User) -> Unit)? = null,
     onSelectVersion: ((String) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     var actionsShown by rememberSaveable(message.id) { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
@@ -174,6 +176,12 @@ fun UserMessage(
                                         edit(message)
                                     }
                                 }
+                                onDelete?.let { delete ->
+                                    ActionIcon(MaterialSymbols.Rounded.Delete, stringResource(R.string.chat_delete_message)) {
+                                        actionsShown = false
+                                        delete()
+                                    }
+                                }
                             }
                         }
                     }
@@ -197,6 +205,7 @@ fun AssistantReply(
     modifier: Modifier = Modifier,
     avatarHandoff: AvatarHandoff? = null,
     onFork: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
 ) {
     val appearance = chatAppearance()
     val clipboard = LocalClipboard.current
@@ -254,7 +263,7 @@ fun AssistantReply(
         reply.retry?.let { RetryBanner(it) }
         reply.end?.let { end -> ReplyExtras(end, onSend) }
         if (appearance.showReplyActions || appearance.showMessageTime) {
-            ReplyFooter(reply, showUsage, isSpeaking, onRegenerate, onToggleSpeech, onFork)
+            ReplyFooter(reply, showUsage, isSpeaking, onRegenerate, onToggleSpeech, onFork, onDelete)
         }
     }
 }
@@ -333,6 +342,7 @@ private fun ReplyFooter(
     onRegenerate: () -> Unit,
     onToggleSpeech: () -> Unit,
     onFork: (() -> Unit)?,
+    onDelete: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -352,6 +362,9 @@ private fun ReplyFooter(
         }
         if (appearance.showReplyActions && end != null && onFork != null) {
             ActionIcon(MaterialSymbols.Rounded.Call_split, stringResource(R.string.chat_fork), onClick = onFork)
+        }
+        if (appearance.showReplyActions && end != null && onDelete != null) {
+            ActionIcon(MaterialSymbols.Rounded.Delete, stringResource(R.string.chat_delete_message), onClick = onDelete)
         }
         val shownUsage = reply.usage?.takeIf { showUsage }
         val meta = listOfNotNull(

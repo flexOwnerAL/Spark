@@ -40,6 +40,7 @@ import dev.omma.md3agent.ui.haptics.ProvideHaptics
 import dev.omma.md3agent.ui.keyboard.KeyboardGuard
 import dev.omma.md3agent.ui.locale.AppLocale
 import dev.omma.md3agent.ui.navigation.AppNavHost
+import dev.omma.md3agent.system.share.SharedIntake
 import dev.omma.md3agent.ui.navigation.LaunchTarget
 import dev.omma.md3agent.ui.theme.AssistantTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val pendingChatId = MutableStateFlow<String?>(null)
     private val pendingTarget = MutableStateFlow<LaunchTarget?>(null)
+    private val pendingShare = MutableStateFlow<SharedIntake?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -60,6 +62,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val chatToOpen by pendingChatId.collectAsStateWithLifecycle()
             val target by pendingTarget.collectAsStateWithLifecycle()
+            val shared by pendingShare.collectAsStateWithLifecycle()
             AssistantTheme {
                 ProvideAgentLook {
                     ProvideHaptics {
@@ -72,6 +75,8 @@ class MainActivity : ComponentActivity() {
                             onChatOpened = { pendingChatId.value = null },
                             target = target,
                             onTargetHandled = { pendingTarget.value = null },
+                            shared = shared,
+                            onSharedHandled = { pendingShare.value = null },
                         )
                         AnimatedVisibility(
                             visible = splashVisible,
@@ -116,6 +121,7 @@ class MainActivity : ComponentActivity() {
     private fun consume(intent: Intent?) {
         intent?.getStringExtra(EXTRA_CHAT_ID)?.let { pendingChatId.value = it }
         LaunchTarget.parse(intent?.getStringExtra(EXTRA_TARGET))?.let { pendingTarget.value = it }
+        SharedIntake.parse(intent)?.let { pendingShare.value = it }
         val container = (application as App).container
         intent?.data?.takeIf(container.mcpSignIn::isCallback)?.let { callback ->
             container.applicationScope.launch { container.mcpSignIn.complete(callback) }

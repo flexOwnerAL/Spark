@@ -33,6 +33,13 @@ interface Tool {
      */
     val parallelSafe: Boolean get() = false
 
+    /**
+     * True when the tool drives the one physical phone screen. Such tools
+     * are serialized across all chats by the registry: two chats tapping
+     * the same screen at once would corrupt each other's element numbers.
+     */
+    val exclusivePhone: Boolean get() = false
+
     /** How long a successful result may be reused for identical arguments; 0 disables the cache. */
     val cacheTtlMs: Long get() = 0L
 
@@ -71,6 +78,25 @@ data class ToolOutcome(
 }
 
 class ToolArgumentException(message: String) : IllegalArgumentException(message)
+
+/**
+ * Hard cap on one tool result as the model sees it. Anything longer is cut
+ * with an explicit marker naming both sizes, so the model knows it is
+ * looking at a prefix and can page (offset) or narrow the call instead of
+ * treating the cut as the whole truth.
+ */
+const val MAX_TOOL_RESULT_CHARS = 32_000
+
+fun ToolOutcome.capped(maxChars: Int = MAX_TOOL_RESULT_CHARS): ToolOutcome {
+    if (content.length <= maxChars) return this
+    val marker = "\n…[tool result truncated: showing first $maxChars of ${content.length} characters; " +
+        "the rest was dropped. Narrow the call or page through it if the tool supports offsets.]"
+    return copy(content = content.take(maxChars) + marker)
+}
+
+/** Marks a value that a tool itself shortened, for results built from pieces. */
+fun truncatedNote(shownChars: Int, totalChars: Int, how: String = ""): String =
+    "…[truncated: showing $shownChars of $totalChars characters${if (how.isEmpty()) "" else "; $how"}]"
 
 fun JsonObject.requireString(name: String): String =
     optionalString(name) ?: throw ToolArgumentException("A non-empty string parameter '$name' is required")

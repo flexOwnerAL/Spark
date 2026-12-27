@@ -95,7 +95,13 @@ class WikipediaTool(private val httpClients: HttpClientProvider) : Tool {
         if (pages.isEmpty()) return ToolOutcome.error("Wikipedia ($language) has nothing for \"$query\"")
         val text = pages.joinToString("\n\n") { page ->
             val title = page.text("title").orEmpty()
-            val extract = page.text("extract")?.trim().orEmpty().take(MAX_EXTRACT_CHARS)
+            val fullExtract = page.text("extract")?.trim().orEmpty()
+            val extract = fullExtract.take(MAX_EXTRACT_CHARS) +
+                if (fullExtract.length > MAX_EXTRACT_CHARS) {
+                    " …[extract truncated at $MAX_EXTRACT_CHARS of ${fullExtract.length} characters; open the article for the rest]"
+                } else {
+                    ""
+                }
             val link = page.text("fullurl").orEmpty()
             listOf("## $title", extract, link).filter { it.isNotBlank() }.joinToString("\n")
         }

@@ -1,37 +1,16 @@
 package dev.omma.md3agent.feature.settings
 
-import dev.omma.md3agent.ui.components.morphPress
-
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Arrow_back
-import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Face
 import com.composables.icons.materialsymbols.rounded.Folder
 import com.composables.icons.materialsymbols.rounded.Gradient
 import com.composables.icons.materialsymbols.rounded.Height
 import com.composables.icons.materialsymbols.rounded.Menu
 import com.composables.icons.materialsymbols.rounded.Palette
-import com.composables.icons.materialsymbols.rounded.Pie_chart
 import com.composables.icons.materialsymbols.rounded.Smart_toy
 import com.composables.icons.materialsymbols.rounded.Text_fields
 import com.composables.icons.materialsymbols.rounded.Tune
@@ -138,6 +117,18 @@ internal fun CardGroupScope.headerOptionCards(
         )
     }
     card { shape ->
+        SliderCard(
+            icon = MaterialSymbols.Rounded.Text_fields,
+            title = stringResource(R.string.chat_header_title_size),
+            value = options.clampedTitleScale,
+            range = ChatHeaderOptions.MIN_TITLE_SCALE..ChatHeaderOptions.MAX_TITLE_SCALE,
+            steps = TITLE_SIZE_STEPS,
+            valueLabel = { "${(it * PERCENT).roundToInt()}%" },
+            onCommit = { value -> set { it.copy(titleScale = value) } },
+            shape = shape,
+        )
+    }
+    card { shape ->
         SwitchCard(
             icon = MaterialSymbols.Rounded.Smart_toy,
             title = stringResource(R.string.chat_header_show_model),
@@ -191,103 +182,7 @@ internal fun CardGroupScope.headerOptionCards(
             shape = shape,
         )
     }
-    card { shape ->
-        SwitchCard(
-            icon = MaterialSymbols.Rounded.Pie_chart,
-            title = stringResource(R.string.chat_header_show_context),
-            checked = options.showContext,
-            onCheckedChange = { value -> set { it.copy(showContext = value) } },
-            shape = shape,
-        )
-    }
 }
-
-/**
- * Custom prompt-template editor. The quick-action chips above the composer
- * (and their master switch) were removed at the user's request; the
- * templates themselves stay editable here.
- */
-internal fun CardGroupScope.quickActionCards(
-    chat: ChatSettings,
-    update: ((ChatSettings) -> ChatSettings) -> Unit,
-) {
-    card { shape ->
-        FieldsCard(shape) {
-            Text(stringResource(R.string.prompt_templates_title), style = MaterialTheme.typography.titleSmall)
-            Text(
-                stringResource(R.string.prompt_templates_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (chat.customPromptTemplates.isEmpty()) {
-                Text(
-                    stringResource(R.string.prompt_templates_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            chat.customPromptTemplates.forEachIndexed { index, template ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(template, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    IconButton(
-                        onClick = {
-                            update { current ->
-                                current.copy(
-                                    customPromptTemplates = current.customPromptTemplates
-                                        .filterIndexed { i, _ -> i != index },
-                                )
-                            }
-                        },
-                        shapes = IconButtonDefaults.shapes(),
-                     modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f),) {
-                        Icon(
-                            MaterialSymbols.Rounded.Delete,
-                            contentDescription = stringResource(R.string.prompt_templates_remove),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-            var draft by rememberSaveable { mutableStateOf("") }
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                label = { Text(stringResource(R.string.prompt_templates_hint)) },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 1,
-                maxLines = 3,
-            )
-            Button(
-                onClick = {
-                    val template = draft.trim()
-                    if (template.isNotEmpty()) {
-                        update { current ->
-                            if (template in current.customPromptTemplates) {
-                                current
-                            } else {
-                                current.copy(
-                                    customPromptTemplates = (current.customPromptTemplates + template)
-                                        .take(MAX_TEMPLATES),
-                                )
-                            }
-                        }
-                        draft = ""
-                    }
-                },
-                enabled = draft.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
-            ) {
-                Text(stringResource(R.string.prompt_templates_add))
-            }
-        }
-    }
-}
-
-private const val MAX_TEMPLATES = 30
 
 @get:StringRes
 internal val ChatHeaderStyle.label: Int
@@ -335,3 +230,6 @@ private val HeaderTitleAlignment.label: Int
         HeaderTitleAlignment.START -> R.string.chat_header_align_start
         HeaderTitleAlignment.CENTER -> R.string.chat_header_align_center
     }
+
+private const val PERCENT = 100
+private const val TITLE_SIZE_STEPS = 9

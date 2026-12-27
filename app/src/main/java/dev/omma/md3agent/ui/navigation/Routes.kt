@@ -46,6 +46,9 @@ data object ToolSettingsRoute
 data object RemindersRoute
 
 @Serializable
+data object ScheduledTasksRoute
+
+@Serializable
 data object AppearanceRoute
 
 @Serializable
@@ -56,9 +59,6 @@ data object GesturesSettingsRoute
 
 @Serializable
 data object ExportSettingsRoute
-
-@Serializable
-data object TemplatesSettingsRoute
 
 @Serializable
 data object ToolPresetsSettingsRoute

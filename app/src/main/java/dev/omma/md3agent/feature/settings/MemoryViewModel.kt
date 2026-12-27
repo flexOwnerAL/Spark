@@ -33,6 +33,27 @@ data class MemoryDraft(
     val content: String = "",
 ) {
     val canSubmit: Boolean get() = title.isNotBlank() && content.isNotBlank()
+
+    companion object {
+        /** Survives process death while the editor dialog is open. */
+        val Saver = androidx.compose.runtime.saveable.listSaver<MemoryDraft?, Any>(
+            save = { draft ->
+                if (draft == null) emptyList() else listOf(draft.id ?: "", draft.tier.name, draft.title, draft.content)
+            },
+            restore = { saved ->
+                if (saved.isEmpty()) {
+                    null
+                } else {
+                    MemoryDraft(
+                        id = (saved[0] as String).ifEmpty { null },
+                        tier = MemoryTier.valueOf(saved[1] as String),
+                        title = saved[2] as String,
+                        content = saved[3] as String,
+                    )
+                }
+            },
+        )
+    }
 }
 
 sealed interface EmbeddingProbe {
@@ -57,13 +78,25 @@ class MemoryViewModel(
     val probe: StateFlow<EmbeddingProbe> = _probe.asStateFlow()
     val models: StateFlow<Loaded<ModelInfo>> = modelLoader.state
 
-    val lists: StateFlow<MemoryLists> = memories.all
-        .map { all ->
-            MemoryLists(
-                instant = all.filter { it.tier == MemoryTier.INSTANT }.sortedBy { it.createdAt },
-                longTerm = all.filter { it.tier == MemoryTier.LONG_TERM },
-            )
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    fun setQuery(text: String) {
+        _query.value = text
+    }
+
+    val lists: StateFlow<MemoryLists> = kotlinx.coroutines.flow.combine(memories.all, _query) { all, query ->
+        val needle = query.trim()
+        val shown = if (needle.isEmpty()) {
+            all
+        } else {
+            all.filter { it.title.contains(needle, ignoreCase = true) || it.content.contains(needle, ignoreCase = true) }
         }
+        MemoryLists(
+            instant = shown.filter { it.tier == MemoryTier.INSTANT }.sortedBy { it.createdAt },
+            longTerm = shown.filter { it.tier == MemoryTier.LONG_TERM },
+        )
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), MemoryLists())
 
     init {

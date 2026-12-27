@@ -1,6 +1,7 @@
 package dev.omma.md3agent.feature.chat
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import dev.omma.md3agent.R
 import dev.omma.md3agent.conversation.ReplyErrors
 import dev.omma.md3agent.conversation.StreamingDraft
@@ -31,6 +32,7 @@ import java.net.URI
 
 enum class ToolStatus { AWAITING_APPROVAL, RUNNING, DONE, ERROR, DENIED, CANCELLED }
 
+@Immutable
 data class ToolCallUi(
     val id: String,
     val name: String,
@@ -40,11 +42,13 @@ data class ToolCallUi(
     val attachments: List<Attachment> = emptyList(),
 )
 
+@Immutable
 data class SourceUi(val title: String, val url: String, val host: String)
 
 sealed interface ChatItem {
     val id: String
 
+    @Immutable
     data class User(
         override val id: String,
         val content: String,
@@ -53,6 +57,7 @@ sealed interface ChatItem {
         val createdAt: Long = 0L,
     ) : ChatItem
 
+    @Immutable
     data class Reply(
         override val id: String,
         val parts: List<ReplyPart>,
@@ -64,33 +69,45 @@ sealed interface ChatItem {
         val end: ReplyEnd?,
         val anchor: MessageEntity,
         val retry: RetryNotice? = null,
+        /** Every DB row behind this reply (rounds + tool results), for deletion. */
+        val messageIds: List<String> = listOf(id),
     ) : ChatItem
 }
 
+@Immutable
 data class RetryNotice(val attempt: Int, val limit: Int, val resumesAt: Long, val reason: UiText)
 
 sealed interface ReplyPart {
+    @Immutable
     data class Work(val steps: List<WorkStep>) : ReplyPart {
         val calls: List<ToolCallUi> get() = steps.filterIsInstance<WorkStep.Call>().map { it.call }
     }
 
+    @Immutable
     data class Text(val content: String, val isStreaming: Boolean, val isStopped: Boolean = false) : ReplyPart
 
+    @Immutable
     data class Media(val attachments: List<Attachment>) : ReplyPart
 
+    @Immutable
     data class Chart(val spec: ChartSpec) : ReplyPart
 
+    @Immutable
     data class Diagram(val spec: DiagramSpec) : ReplyPart
 
+    @Immutable
     data class Error(val text: UiText) : ReplyPart
 }
 
 sealed interface WorkStep {
+    @Immutable
     data class Thought(val text: String, val isStreaming: Boolean) : WorkStep
 
+    @Immutable
     data class Call(val call: ToolCallUi) : WorkStep
 }
 
+@Immutable
 data class ReplyEnd(
     val sources: List<SourceUi>,
     val ui: ReplyUi,
@@ -108,31 +125,77 @@ object ChatTimeline {
         return items.lastOrNull { item -> createdAt[item.id]?.let { it <= target } == true }?.id
     }
 
-    fun build(messages: List<MessageEntity>, draft: StreamingDraft?, versions: Map<String, MessageVersions> = emptyMap()): List<ChatItem> {
+    /**
+     * Memoised timeline pieces. While a reply streams, the draft changes on
+     * every token and [build] runs again; without this cache every historical
+     * message was re-decoded (attachments JSON, tool calls, sources) per
+     * token. Unchanged user messages and finished replies are returned as the
+     * very same instances, so Compose can skip recomposing them too.
+     */
+    class Cache {
+        internal val users = LinkedHashMap<Any, ChatItem.User>(64, 0.75f, true)
+        internal val replies = LinkedHashMap<Any, ChatItem.Reply>(64, 0.75f, true)
+
+        internal fun <K, V> getOrPutBounded(map: LinkedHashMap<K, V>, key: K, build: () -> V): V = synchronized(map) {
+            map[key]?.let { return it }
+            val value = build()
+            map[key] = value
+            while (map.size > MAX_ENTRIES) map.remove(map.keys.first())
+            value
+        }
+
+        private companion object {
+            const val MAX_ENTRIES = 1024
+        }
+    }
+
+    fun build(messages: List<MessageEntity>, draft: StreamingDraft?, versions: Map<String, MessageVersions> = emptyMap(), cache: Cache? = null): List<ChatItem> {
         val results = messages.filter { it.role == MessageRole.TOOL }.associateBy { it.toolCallId }
-        val visible = messages.filter { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT }
         val items = mutableListOf<ChatItem>()
         val pendingRounds = mutableListOf<MessageEntity>()
+        val pendingTools = mutableListOf<MessageEntity>()
 
         fun flushReply(isLatest: Boolean) {
             if (pendingRounds.isEmpty()) return
-            items += reply(pendingRounds.toList(), results, draft, isLatest)
+            val rounds = pendingRounds.toList()
+            val tools = pendingTools.toList()
             pendingRounds.clear()
+            pendingTools.clear()
+            val live = draft?.takeIf { d -> rounds.any { it.id == d.messageId } }
+            items += if (cache == null || live != null || (draft != null && isLatest)) {
+                reply(rounds, tools, results, draft, isLatest)
+            } else {
+                cache.getOrPutBounded(cache.replies, ReplyKey(rounds, tools, isLatest)) {
+                    reply(rounds, tools, results, draft = null, isLatest)
+                }
+            }
         }
 
-        for (row in visible) {
-            if (row.role == MessageRole.ASSISTANT) {
-                pendingRounds += row
-            } else {
-                flushReply(isLatest = false)
-                items += ChatItem.User(row.id, row.content, Attachment.decode(row.attachmentsJson), versions[row.id], row.createdAt)
+        for (row in messages) {
+            when (row.role) {
+                MessageRole.ASSISTANT -> pendingRounds += row
+                MessageRole.TOOL -> if (pendingRounds.isNotEmpty()) pendingTools += row
+                MessageRole.USER -> {
+                    flushReply(isLatest = false)
+                    val version = versions[row.id]
+                    items += if (cache == null) {
+                        ChatItem.User(row.id, row.content, Attachment.decode(row.attachmentsJson), version, row.createdAt)
+                    } else {
+                        cache.getOrPutBounded(cache.users, row to version) {
+                            ChatItem.User(row.id, row.content, Attachment.decode(row.attachmentsJson), version, row.createdAt)
+                        }
+                    }
+                }
+                MessageRole.SYSTEM -> Unit
             }
         }
         flushReply(isLatest = true)
         return items
     }
 
-    private fun reply(rounds: List<MessageEntity>, results: Map<String?, MessageEntity>, draft: StreamingDraft?, isLatest: Boolean): ChatItem.Reply {
+    private data class ReplyKey(val rounds: List<MessageEntity>, val tools: List<MessageEntity>, val isLatest: Boolean)
+
+    private fun reply(rounds: List<MessageEntity>, tools: List<MessageEntity>, results: Map<String?, MessageEntity>, draft: StreamingDraft?, isLatest: Boolean): ChatItem.Reply {
         val live = draft?.takeIf { d -> rounds.any { it.id == d.messageId } }
         val views = rounds.map { RoundView.of(it, live) }
         val isActive = draft != null && isLatest
@@ -151,6 +214,7 @@ object ChatTimeline {
             end = if (isActive) null else replyEnd(rounds, results, isLatest),
             anchor = rounds.first(),
             retry = live?.retry?.let { RetryNotice(it.attempt, it.limit, it.resumesAt, errorText(it.error)) },
+            messageIds = (rounds + tools).sortedBy { it.createdAt }.map { it.id },
         )
     }
 

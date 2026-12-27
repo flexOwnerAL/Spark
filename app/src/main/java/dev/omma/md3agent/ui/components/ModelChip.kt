@@ -63,7 +63,7 @@ fun ModelChip(
     }
 }
 
-val ModelChipHeight = 36.dp
+val ModelChipHeight = 48.dp
 private val GLYPH = 16.dp
 private val ARROW = 20.dp
 private val GAP = 6.dp

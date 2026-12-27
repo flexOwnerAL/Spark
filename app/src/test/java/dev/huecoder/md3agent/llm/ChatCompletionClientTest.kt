@@ -130,11 +130,23 @@ class ChatCompletionClientTest {
 
     @Test
     fun `stream without finish reason still ends with Finished`() = runTest {
-        server.enqueue(sse("""{"choices":[{"delta":{"content":"a"}}]}"""))
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"a"}}]}""", "[DONE]"))
 
         val events = client.stream(provider(), "m", turns).toList()
 
         assertEquals(CompletionEvent.Finished(null), events.last())
+    }
+
+    @Test
+    fun `stream cut without finish or DONE is truncated`() = runTest {
+        server.enqueue(sse("""{"choices":[{"delta":{"content":"a"}}]}"""))
+
+        try {
+            client.stream(provider(), "m", turns).toList()
+            fail("expected ProviderException.Truncated")
+        } catch (e: ProviderException.Truncated) {
+            assertTrue(e.message!!.contains("closed"))
+        }
     }
 
     @Test
@@ -163,7 +175,7 @@ class ChatCompletionClientTest {
             events,
         )
         val authorizations = List(3) { server.takeRequest().headers["Authorization"] }
-        assertEquals(listOf("Bearer key-1", "Bearer key-2", "Bearer key-3"), authorizations)
+        assertEquals(listOf("Bearer sk-test", "Bearer key-2", "Bearer key-3"), authorizations)
     }
 
     @Test

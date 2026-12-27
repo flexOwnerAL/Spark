@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +41,10 @@ import dev.omma.md3agent.ui.haptics.clickHaptics
 
 @Composable
 fun FolderEditorSheet(folder: FolderEntity?, onSave: (name: String, look: FolderLook) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf(folder?.name.orEmpty()) }
-    var look by remember { mutableStateOf(folder?.look ?: FolderLook.Default) }
+    var name by rememberSaveable(folder?.id) { mutableStateOf(folder?.name.orEmpty()) }
+    var glyphKey by rememberSaveable(folder?.id) { mutableStateOf(folder?.look?.glyph?.key) }
+    var tintKey by rememberSaveable(folder?.id) { mutableStateOf((folder?.look ?: FolderLook.Default).tint.key) }
+    val look = FolderLook.of(glyphKey, tintKey)
     val save = { if (name.isNotBlank()) onSave(name.trim(), look) }
     AppBottomSheet(
         onDismissRequest = onDismiss,
@@ -64,9 +67,9 @@ fun FolderEditorSheet(folder: FolderEntity?, onSave: (name: String, look: Folder
                 modifier = Modifier.fillMaxWidth(),
             )
             SectionHeader(stringResource(R.string.chat_look_icon))
-            GlyphGrid(look.glyph) { look = look.copy(glyph = it) }
+            GlyphGrid(look.glyph) { glyphKey = it?.key }
             SectionHeader(stringResource(R.string.chat_look_color))
-            TintGrid(look.tint, look.icon) { look = look.copy(tint = it) }
+            TintGrid(look.tint, look.icon) { tintKey = it.key }
             Button(
                 onClick = save,
                 enabled = name.isNotBlank(),

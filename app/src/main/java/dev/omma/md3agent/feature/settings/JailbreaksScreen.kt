@@ -3,23 +3,35 @@ package dev.omma.md3agent.feature.settings
 import dev.omma.md3agent.ui.components.morphPress
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,21 +43,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Add
 import com.composables.icons.materialsymbols.rounded.Auto_awesome
+import com.composables.icons.materialsymbols.rounded.Check
+import com.composables.icons.materialsymbols.rounded.Check_circle
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Download
+import com.composables.icons.materialsymbols.rounded.Edit_note
 import com.composables.icons.materialsymbols.rounded.Folder_open
 import com.composables.icons.materialsymbols.rounded.Graphic_eq
 import com.composables.icons.materialsymbols.rounded.Image
+import com.composables.icons.materialsymbols.rounded.Info
+import com.composables.icons.materialsymbols.rounded.Library_books
+import com.composables.icons.materialsymbols.rounded.Psychology
+import com.composables.icons.materialsymbols.rounded.Push_pin
 import com.composables.icons.materialsymbols.rounded.Refresh
+import com.composables.icons.materialsymbols.rounded.Search
 import com.composables.icons.materialsymbols.rounded.Tune
 import com.composables.icons.materialsymbols.rounded.Visibility
 import dev.omma.md3agent.App
@@ -61,12 +84,14 @@ import dev.omma.md3agent.llm.models.ModelInfo
 import dev.omma.md3agent.ui.components.FormField
 import dev.omma.md3agent.ui.components.ItemFadeSpec
 import dev.omma.md3agent.ui.components.SearchField
-import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.SettingsScaffold
+import dev.omma.md3agent.ui.components.ShapeBadge
 import dev.omma.md3agent.ui.components.appViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 
 @Composable
@@ -112,7 +137,9 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
         val modelTags = info.modelTags(selection)
         val needle = query.trim()
         val searching = needle.isNotEmpty() || capability != null || matchModel
-        val presets = current.jailbreaks.available()
+        val allPresets = current.jailbreaks.available()
+        val globalPreset = current.jailbreaks.find(current.jailbreaks.globalPresetId)
+        val presets = allPresets
             .filter { preset ->
                 val matchesCapability = capability == null || preset.tags.contains(capability.name.lowercase())
                 val matchesModel = !matchModel || modelTags.any { tag -> preset.tags.contains(tag) }
@@ -122,23 +149,52 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
         val sources = current.jailbreaks.sources()
         val allRemoteEntries = current.jailbreaks.remoteEntries()
         val repoEntries = allRemoteEntries.filter { it.matchesQuery(needle) }
+        val builtIns = presets.filter { it.builtIn }.distinctBy { it.id }
+        val custom = presets.filterNot { it.builtIn }.distinctBy { it.id }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = settingsPagePadding(padding),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
+            item(key = "hero") {
+                PresetLibraryHero(
+                    globalName = globalPreset?.name,
+                    libraryCount = allPresets.count { it.builtIn },
+                    customCount = allPresets.count { !it.builtIn },
+                    enabledSources = sources.count { it.enabled },
+                    modelId = selection?.modelId,
+                    modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
+                )
+            }
+            item(key = "credit") {
+                val uriHandler = LocalUriHandler.current
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
+                ) {
+                    Text(
+                        stringResource(R.string.jailbreaks_credit),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = { uriHandler.openUri("https://github.com/omEZZka/MD3-Agent") }) {
+                        Text("omEZZka/MD3-Agent", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             item(key = "search") {
                 SearchField(
                     query,
                     { query = it },
                     stringResource(R.string.jailbreaks_search),
-                    Modifier.padding(vertical = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
+                    Modifier.padding(top = 12.dp, bottom = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
                 )
             }
             item(key = "filters") {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                 ) {
                     FilterChip(
@@ -146,38 +202,38 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                         onClick = { matchModel = !matchModel },
                         label = { Text(stringResource(R.string.jailbreaks_match_model)) },
                         leadingIcon = { Icon(MaterialSymbols.Rounded.Tune, contentDescription = null) },
-                     modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),)
+                        modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                    )
                     CapabilityFilter.entries.forEach { filter ->
                         FilterChip(
                             selected = capability == filter,
                             onClick = { capabilityName = if (capability == filter) null else filter.name },
                             label = { Text(stringResource(filter.label)) },
                             leadingIcon = { Icon(filter.icon, contentDescription = null) },
-                         modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),)
+                            modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                        )
+                    }
+                    if (needle.isNotEmpty()) {
+                        AssistChip(
+                            onClick = { query = "" },
+                            label = { Text(stringResource(R.string.jailbreaks_found_count, presets.size + repoEntries.size)) },
+                            leadingIcon = { Icon(MaterialSymbols.Rounded.Search, contentDescription = null) },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                            modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                        )
                     }
                 }
             }
-            item(key = "hint") {
-                SectionCaption(
-                    stringResource(R.string.jailbreaks_hint, selection?.modelId ?: stringResource(R.string.jailbreaks_no_model)),
-                    Modifier.animateItem(fadeInSpec = ItemFadeSpec),
-                )
-            }
-            if (needle.isNotEmpty()) {
-                item(key = "search-count") {
-                    SectionCaption(
-                        "Найдено: ${presets.size + repoEntries.size}",
-                        Modifier.animateItem(fadeInSpec = ItemFadeSpec),
-                    )
-                }
-            }
-            val builtIns = presets.filter { it.builtIn }.distinctBy { it.id }
             if (builtIns.isNotEmpty() || !searching) {
                 item(key = "header-built-in") {
-                    SectionHeader(
+                    PresetSectionHeader(
                         stringResource(R.string.jailbreaks_section_builtin),
+                        builtIns.size,
                         Modifier.animateItem(fadeInSpec = ItemFadeSpec),
-                        topPadding = 8.dp,
                     )
                 }
             }
@@ -185,16 +241,23 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                 JailbreakCard(
                     preset = preset,
                     shape = segmentShape(index, builtIns.size),
+                    badgeIndex = index,
                     recommended = modelTags.any { tag -> preset.tags.contains(tag) },
+                    isGlobal = current.jailbreaks.isGlobal(preset.id),
+                    onToggleGlobal = {
+                        viewModel.updateJailbreaks {
+                            it.applyGlobal(if (it.isGlobal(preset.id)) null else preset.id)
+                        }
+                    },
                     onClick = { onEditPreset(preset.id) },
                     modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                 )
             }
-            val custom = presets.filterNot { it.builtIn }.distinctBy { it.id }
             if (custom.isNotEmpty() || !searching) {
                 item(key = "header-custom") {
-                    SectionHeader(
+                    PresetSectionHeader(
                         stringResource(R.string.jailbreaks_section_custom),
+                        custom.size,
                         Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                     )
                 }
@@ -203,7 +266,14 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                 JailbreakCard(
                     preset = preset,
                     shape = segmentShape(index, custom.size + 1),
+                    badgeIndex = index + 1,
                     recommended = modelTags.any { tag -> preset.tags.contains(tag) },
+                    isGlobal = current.jailbreaks.isGlobal(preset.id),
+                    onToggleGlobal = {
+                        viewModel.updateJailbreaks {
+                            it.applyGlobal(if (it.isGlobal(preset.id)) null else preset.id)
+                        }
+                    },
                     onClick = { onEditPreset(preset.id) },
                     modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                 )
@@ -212,33 +282,32 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                 SettingCard(
                     icon = MaterialSymbols.Rounded.Add,
                     title = stringResource(R.string.jailbreaks_add),
+                    summary = stringResource(R.string.jailbreaks_add_hint),
                     modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                     shape = segmentShape(custom.size, custom.size + 1),
-                    badgeContainer = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    badgeContent = MaterialTheme.colorScheme.onSurface,
+                    badgeContainer = MaterialTheme.colorScheme.secondaryContainer,
+                    badgeContent = MaterialTheme.colorScheme.onSecondaryContainer,
+                    centerBadge = true,
                     onClick = { onEditPreset(null) },
                 )
             }
             if (presets.isEmpty() && repoEntries.isEmpty()) {
                 item(key = "empty") {
-                    Column(Modifier.animateItem(fadeInSpec = ItemFadeSpec)) {
-                        SectionCaption(stringResource(R.string.jailbreaks_empty))
-                        if (searching) {
-                            TextButton(
-                                onClick = {
-                                    query = ""
-                                    capabilityName = null
-                                    matchModel = false
-                                },
-                                modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
-                            ) { Text("Сбросить поиск и фильтры") }
-                        }
-                    }
+                    PresetEmptyState(
+                        searching = searching,
+                        onReset = {
+                            query = ""
+                            capabilityName = null
+                            matchModel = false
+                        },
+                        modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
+                    )
                 }
             }
             item(key = "header-repo") {
-                SectionHeader(
-                    "Источники пресетов",
+                PresetSectionHeader(
+                    stringResource(R.string.jailbreaks_sources_section),
+                    sources.size,
                     Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                 )
             }
@@ -247,75 +316,39 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
             }
             itemsIndexed(sources, key = { _, source -> "source:${source.id}" }) { index, source ->
                 val busy = source.id in busySources
-                SettingCard(
-                    icon = MaterialSymbols.Rounded.Folder_open,
-                    title = source.displayName + if (source.builtIn) " · встроенный" else "",
-                    modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
-                    summary = listOf(
-                        source.url,
-                        when {
-                            !source.enabled -> "Выключен — пресеты из него не показываются"
-                            source.cache.isEmpty() -> "Список пресетов не загружен"
-                            else -> "Пресетов в списке: ${source.cache.size}"
-                        },
-                    ).joinToString("\n"),
-                    summaryMaxLines = 3,
-                    centerBadge = true,
+                SourceCard(
+                    source = source,
+                    busy = busy,
                     shape = segmentShape(index, sources.size),
-                    trailing = {
-                        Switch(
-                            checked = source.enabled,
-                            onCheckedChange = { checked ->
-                                viewModel.updateJailbreaks { it.setSourceEnabled(source.id, checked) }
-                            },
-                            modifier = Modifier.morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
-                        )
+                    onEnabledChange = { checked ->
+                        viewModel.updateJailbreaks { it.setSourceEnabled(source.id, checked) }
                     },
-                    below = {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                onClick = {
-                                    if (busy) return@TextButton
-                                    repoStatus = null
-                                    scope.launch {
-                                        val count = refreshSource(source)
-                                        repoStatus = if (count != null) {
-                                            context.getString(R.string.jailbreaks_repo_loaded, count)
-                                        } else {
-                                            context.getString(R.string.jailbreaks_repo_error)
-                                        }
-                                    }
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp))
-                                } else {
-                                    Icon(MaterialSymbols.Rounded.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                                }
-                                Text(stringResource(R.string.jailbreaks_repo_refresh))
-                            }
-                            if (!source.builtIn) {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.updateJailbreaks { it.removeSource(source.id) }
-                                        repoStatus = "Источник удалён. Уже импортированные из него пресеты остались в «Ваших промптах»."
-                                    },
-                                    enabled = !busy,
-                                    modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
-                                ) {
-                                    Icon(MaterialSymbols.Rounded.Delete, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
-                                }
+                    onRefresh = {
+                        if (busy) return@SourceCard
+                        repoStatus = null
+                        scope.launch {
+                            val count = refreshSource(source)
+                            repoStatus = if (count != null) {
+                                context.getString(R.string.jailbreaks_repo_loaded, count)
+                            } else {
+                                context.getString(R.string.jailbreaks_repo_error)
                             }
                         }
                     },
+                    onRemove = if (source.builtIn) {
+                        null
+                    } else {
+                        {
+                            viewModel.updateJailbreaks { it.removeSource(source.id) }
+                            repoStatus = context.getString(R.string.jailbreaks_source_removed)
+                        }
+                    },
+                    modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                 )
             }
             item(key = "repo-refresh-all") {
                 val enabledSources = sources.filter { it.enabled }
-                TextButton(
+                FilledTonalButton(
                     onClick = {
                         repoStatus = null
                         scope.launch {
@@ -323,93 +356,123 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                                 .map { source -> async { refreshSource(source) } }
                                 .awaitAll()
                             val ok = results.count { it != null }
-                            repoStatus = "Обновлено источников: $ok из ${enabledSources.size}" +
-                                if (ok < enabledSources.size) ". Остальные не удалось — проверьте соединение." else ""
-                        }
-                    },
-                    enabled = enabledSources.isNotEmpty() && busySources.isEmpty(),
-                    modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec)
-                        .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
-                ) {
-                    Icon(MaterialSymbols.Rounded.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                    Text("Обновить все включённые")
-                }
-            }
-            item(key = "repo-add-url") {
-                val parsed = PresetRepo.parse(newSourceDraft)
-                FormField(
-                    value = newSourceDraft,
-                    onValueChange = { newSourceDraft = it },
-                    label = stringResource(R.string.jailbreaks_repo_url),
-                    placeholder = "https://github.com/owner/repo",
-                    supportingText = if (newSourceDraft.isNotBlank() && parsed == null) {
-                        stringResource(R.string.jailbreaks_repo_url_invalid)
-                    } else {
-                        null
-                    },
-                    isError = newSourceDraft.isNotBlank() && parsed == null,
-                    modifier = Modifier.fillMaxWidth().animateItem(fadeInSpec = ItemFadeSpec),
-                )
-            }
-            item(key = "repo-add") {
-                TextButton(
-                    onClick = {
-                        val draft = newSourceDraft.trim()
-                        val source = current.jailbreaks.sourceFor(draft) ?: return@TextButton
-                        val alreadyKnown = sources.any { it.id == source.id }
-                        newSourceDraft = ""
-                        repoStatus = null
-                        scope.launch {
-                            // Save first, then refresh, so the fetched index
-                            // lands on the stored source instead of racing it.
-                            runCatching { container.settings.updateJailbreaks { it.addSource(draft) } }
-                            val count = refreshSource(source.copy(enabled = true))
-                            repoStatus = when {
-                                count != null && alreadyKnown ->
-                                    "Этот источник уже был добавлен, я его включил и обновил. Пресетов в списке: $count"
-                                count != null -> "Источник добавлен. Пресетов в списке: $count"
-                                alreadyKnown ->
-                                    "Этот источник уже был добавлен и включён, но обновить список не удалось."
-                                else ->
-                                    "Источник добавлен, но загрузить список не удалось. Проверьте соединение и нажмите обновление у источника."
+                            repoStatus = if (ok == enabledSources.size) {
+                                context.getString(R.string.jailbreaks_sources_refreshed, ok, enabledSources.size)
+                            } else {
+                                context.getString(R.string.jailbreaks_sources_refreshed_partial, ok, enabledSources.size)
                             }
                         }
                     },
-                    enabled = PresetRepo.parse(newSourceDraft) != null,
-                    modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec)
+                    enabled = enabledSources.isNotEmpty() && busySources.isEmpty(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        .animateItem(fadeInSpec = ItemFadeSpec)
                         .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
                 ) {
-                    Icon(MaterialSymbols.Rounded.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                    Text("Добавить источник")
+                    if (busySources.isNotEmpty()) {
+                        CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp))
+                    } else {
+                        Icon(MaterialSymbols.Rounded.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                    }
+                    Text(stringResource(R.string.jailbreaks_refresh_all))
+                }
+            }
+            item(key = "repo-add") {
+                val parsed = PresetRepo.parse(newSourceDraft)
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
+                ) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        FormField(
+                            value = newSourceDraft,
+                            onValueChange = { newSourceDraft = it },
+                            label = stringResource(R.string.jailbreaks_repo_url),
+                            placeholder = "https://github.com/owner/repo",
+                            supportingText = if (newSourceDraft.isNotBlank() && parsed == null) {
+                                stringResource(R.string.jailbreaks_repo_url_invalid)
+                            } else {
+                                null
+                            },
+                            isError = newSourceDraft.isNotBlank() && parsed == null,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            onClick = {
+                                val draft = newSourceDraft.trim()
+                                val source = current.jailbreaks.sourceFor(draft) ?: return@Button
+                                val alreadyKnown = sources.any { it.id == source.id }
+                                newSourceDraft = ""
+                                repoStatus = null
+                                scope.launch {
+                                    // Save first, then refresh, so the fetched index
+                                    // lands on the stored source instead of racing it.
+                                    runCatching { container.settings.updateJailbreaks { it.addSource(draft) } }
+                                    val count = refreshSource(source.copy(enabled = true))
+                                    repoStatus = when {
+                                        count != null && alreadyKnown ->
+                                            context.getString(R.string.jailbreaks_source_added_known, count)
+                                        count != null ->
+                                            context.getString(R.string.jailbreaks_source_added, count)
+                                        alreadyKnown ->
+                                            context.getString(R.string.jailbreaks_source_known_failed)
+                                        else ->
+                                            context.getString(R.string.jailbreaks_source_added_failed)
+                                    }
+                                }
+                            },
+                            enabled = parsed != null,
+                            modifier = Modifier.fillMaxWidth()
+                                .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                        ) {
+                            Icon(MaterialSymbols.Rounded.Add, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                            Text(stringResource(R.string.jailbreaks_add_source))
+                        }
+                    }
                 }
             }
             repoStatus?.let { status ->
-                item(key = "repo-status") { SectionCaption(status, Modifier.animateItem(fadeInSpec = ItemFadeSpec)) }
+                item(key = "repo-status") {
+                    StatusCard(status, Modifier.padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec))
+                }
             }
             when {
                 sources.none { it.enabled } -> item(key = "repo-none-enabled") {
                     SectionCaption(
-                        "Все источники выключены. Включите хотя бы один, чтобы видеть пресеты из репозиториев.",
-                        Modifier.animateItem(fadeInSpec = ItemFadeSpec),
+                        stringResource(R.string.jailbreaks_sources_none_enabled),
+                        Modifier.padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
                     )
                 }
                 allRemoteEntries.isEmpty() -> item(key = "repo-empty") {
-                    SectionCaption(stringResource(R.string.jailbreaks_repo_empty), Modifier.animateItem(fadeInSpec = ItemFadeSpec))
+                    SectionCaption(
+                        stringResource(R.string.jailbreaks_repo_empty),
+                        Modifier.padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
+                    )
                 }
                 // When local presets are empty too, the empty state above
                 // already says it (with the reset button); don't repeat it.
                 repoEntries.isEmpty() -> if (presets.isNotEmpty()) item(key = "repo-no-match") {
-                    SectionCaption(stringResource(R.string.jailbreaks_empty), Modifier.animateItem(fadeInSpec = ItemFadeSpec))
+                    SectionCaption(
+                        stringResource(R.string.jailbreaks_empty),
+                        Modifier.padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
+                    )
                 }
                 else -> item(key = "repo-entries-count") {
-                    SectionCaption("Пресеты из источников: ${repoEntries.size}", Modifier.animateItem(fadeInSpec = ItemFadeSpec))
+                    PresetSectionHeader(
+                        stringResource(R.string.jailbreaks_repo_entries_count, repoEntries.size),
+                        null,
+                        Modifier.animateItem(fadeInSpec = ItemFadeSpec),
+                    )
                 }
             }
             itemsIndexed(repoEntries, key = { _, entry -> "repo:${entry.source.id}:${entry.ref.path}" }) { index, entry ->
                 val entryKey = "${entry.source.id}:${entry.ref.path}"
                 val imported = current.jailbreaks.isImported(entry.source, entry.ref)
                 SettingCard(
-                    icon = MaterialSymbols.Rounded.Download,
+                    icon = if (imported) MaterialSymbols.Rounded.Check_circle else MaterialSymbols.Rounded.Download,
                     title = entry.ref.name,
                     modifier = Modifier.animateItem(fadeInSpec = ItemFadeSpec),
                     summary = listOf(entry.source.displayName, entry.ref.provider, entry.ref.path)
@@ -417,6 +480,8 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                     summaryMaxLines = 2,
                     centerBadge = true,
                     shape = segmentShape(index, repoEntries.size),
+                    badgeContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                    badgeContent = MaterialTheme.colorScheme.onTertiaryContainer,
                     onClick = {
                         if (importingKey != null) return@SettingCard
                         importingKey = entryKey
@@ -440,13 +505,29 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
                         }
                     },
                     trailing = {
-                        when {
-                            importingKey == entryKey -> CircularProgressIndicator(Modifier.size(18.dp))
-                            imported -> Text(
-                                stringResource(R.string.jailbreaks_repo_imported_mark),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                        if (importingKey == entryKey) {
+                            CircularProgressIndicator(Modifier.size(20.dp))
+                        }
+                    },
+                    below = {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TagPill(entry.source.displayName)
+                            if (entry.ref.provider.isNotBlank() && entry.ref.provider != entry.source.displayName) {
+                                TagPill(entry.ref.provider)
+                            }
+                            if (imported) {
+                                TagPill(
+                                    stringResource(R.string.jailbreaks_repo_imported_mark),
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    icon = MaterialSymbols.Rounded.Check,
+                                )
+                            } else {
+                                TagPill(stringResource(R.string.jailbreaks_tap_to_import))
+                            }
                         }
                     },
                 )
@@ -456,15 +537,277 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
 }
 
 @Composable
+private fun PresetLibraryHero(
+    globalName: String?,
+    libraryCount: Int,
+    customCount: Int,
+    enabledSources: Int,
+    modelId: String?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            ShapeBadge(
+                MaterialSymbols.Rounded.Library_books,
+                size = 52.dp,
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (globalName != null) {
+                        stringResource(R.string.jailbreaks_hero_global, globalName)
+                    } else {
+                        stringResource(R.string.jailbreaks_hero_no_global)
+                    },
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    stringResource(R.string.jailbreaks_hero_counts, libraryCount, customCount, enabledSources),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                )
+                Text(
+                    stringResource(
+                        R.string.jailbreaks_hint,
+                        modelId ?: stringResource(R.string.jailbreaks_no_model),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetSectionHeader(text: String, count: Int?, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 20.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmallEmphasized,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        if (count != null) {
+            TagPill(
+                count.toString(),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TagPill(
+    text: String,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    icon: ImageVector? = null,
+) {
+    Surface(shape = CircleShape, color = containerColor, contentColor = contentColor) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            }
+            Text(text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun PresetEmptyState(searching: Boolean, onReset: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ShapeBadge(
+                MaterialSymbols.Rounded.Search,
+                size = 56.dp,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Text(
+                stringResource(R.string.jailbreaks_empty),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+            )
+            Text(
+                stringResource(R.string.jailbreaks_empty_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (searching) {
+                FilledTonalButton(
+                    onClick = onReset,
+                    modifier = Modifier.padding(top = 4.dp)
+                        .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                ) { Text(stringResource(R.string.jailbreaks_reset_filters)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(MaterialSymbols.Rounded.Info, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SourceCard(
+    source: PresetSource,
+    busy: Boolean,
+    shape: Shape,
+    onEnabledChange: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onRemove: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val status = when {
+        !source.enabled -> stringResource(R.string.jailbreaks_source_disabled)
+        source.cache.isEmpty() -> stringResource(R.string.jailbreaks_source_not_loaded)
+        else -> stringResource(R.string.jailbreaks_source_count, source.cache.size)
+    }
+    val updated = remember(source.cacheAt) {
+        if (source.cacheAt > 0) {
+            DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(source.cacheAt))
+        } else {
+            null
+        }
+    }
+    SettingCard(
+        icon = MaterialSymbols.Rounded.Folder_open,
+        title = source.displayName,
+        modifier = modifier,
+        summary = "${source.url}\n$status",
+        summaryMaxLines = 3,
+        centerBadge = true,
+        shape = shape,
+        badgeContainer = if (source.enabled) colors.tertiaryContainer else colors.surfaceContainerHighest,
+        badgeContent = if (source.enabled) colors.onTertiaryContainer else colors.onSurfaceVariant,
+        trailing = {
+            Switch(
+                checked = source.enabled,
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier.morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+            )
+        },
+        below = {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TagPill(
+                    stringResource(if (source.enabled) R.string.jailbreaks_source_on else R.string.jailbreaks_source_off),
+                    containerColor = if (source.enabled) colors.primaryContainer else colors.surfaceContainerHighest,
+                    contentColor = if (source.enabled) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    icon = if (source.enabled) MaterialSymbols.Rounded.Check else null,
+                )
+                if (source.builtIn) {
+                    TagPill(
+                        stringResource(R.string.jailbreaks_source_builtin),
+                        containerColor = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                    )
+                }
+                if (updated != null) {
+                    TagPill(stringResource(R.string.jailbreaks_source_updated, updated))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = onRefresh,
+                    enabled = !busy,
+                    modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp))
+                    } else {
+                        Icon(MaterialSymbols.Rounded.Refresh, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+                    }
+                    Text(stringResource(R.string.jailbreaks_repo_refresh))
+                }
+                if (onRemove != null) {
+                    TextButton(
+                        onClick = onRemove,
+                        enabled = !busy,
+                        modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                    ) {
+                        Icon(
+                            MaterialSymbols.Rounded.Delete,
+                            contentDescription = null,
+                            tint = colors.error,
+                            modifier = Modifier.padding(end = 8.dp),
+                        )
+                        Text(stringResource(R.string.common_delete), color = colors.error)
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
 private fun JailbreakCard(
     preset: JailbreakPreset,
     shape: Shape,
+    badgeIndex: Int,
     recommended: Boolean,
+    isGlobal: Boolean,
+    onToggleGlobal: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val (badgeContainer, badgeContent) = when (badgeIndex % 3) {
+        0 -> colors.primaryContainer to colors.onPrimaryContainer
+        1 -> colors.secondaryContainer to colors.onSecondaryContainer
+        else -> colors.tertiaryContainer to colors.onTertiaryContainer
+    }
     SettingCard(
-        icon = MaterialSymbols.Rounded.Auto_awesome,
+        icon = preset.icon(),
         title = preset.name,
         modifier = modifier,
         summary = preset.description.ifBlank { preset.prompt.take(120) }
@@ -472,19 +815,72 @@ private fun JailbreakCard(
         summaryMaxLines = 2,
         centerBadge = true,
         shape = shape,
+        selected = isGlobal,
+        badgeContainer = badgeContainer,
+        badgeContent = badgeContent,
         onClick = onClick,
-        trailing = if (recommended) {
-            {
-                Text(
-                    stringResource(R.string.jailbreaks_recommended),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+        trailing = {
+            // Pin = "apply always", toggled right from the library; the
+            // labelled switch in the editor does exactly the same thing.
+            if (isGlobal) {
+                FilledTonalIconButton(
+                    onClick = onToggleGlobal,
+                    modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                ) {
+                    Icon(
+                        MaterialSymbols.Rounded.Push_pin,
+                        contentDescription = stringResource(R.string.jailbreaks_apply_always),
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onToggleGlobal,
+                    modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                ) {
+                    Icon(
+                        MaterialSymbols.Rounded.Push_pin,
+                        contentDescription = stringResource(R.string.jailbreaks_apply_always),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             }
-        } else {
-            null
+        },
+        below = {
+            val tags = preset.tags.filterNot { it == "general" }.take(3)
+            if (recommended || isGlobal || tags.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isGlobal) {
+                        TagPill(
+                            stringResource(R.string.jailbreaks_applied_always),
+                            containerColor = colors.tertiaryContainer,
+                            contentColor = colors.onTertiaryContainer,
+                            icon = MaterialSymbols.Rounded.Push_pin,
+                        )
+                    }
+                    if (recommended) {
+                        TagPill(
+                            stringResource(R.string.jailbreaks_recommended),
+                            containerColor = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
+                            icon = MaterialSymbols.Rounded.Check,
+                        )
+                    }
+                    tags.forEach { tag -> TagPill(tag) }
+                }
+            }
         },
     )
+}
+
+private fun JailbreakPreset.icon(): ImageVector = when {
+    "vision" in tags -> MaterialSymbols.Rounded.Visibility
+    "images" in tags -> MaterialSymbols.Rounded.Image
+    "reasoning" in tags -> MaterialSymbols.Rounded.Psychology
+    !builtIn -> MaterialSymbols.Rounded.Edit_note
+    else -> MaterialSymbols.Rounded.Auto_awesome
 }
 
 @Composable
@@ -518,6 +914,23 @@ fun JailbreakEditorScreen(presetId: String?, onDone: () -> Unit) {
     var promptHidden by remember(presetId) { mutableStateOf<Boolean?>(null) }
     val hidePrompt = promptHidden ?: (draft.prompt.length > PROMPT_SPOILER_CHARS)
 
+    fun toggleGlobal(checked: Boolean) {
+        val id = draft.id
+        scope.launch {
+            runCatching {
+                container.settings.updateJailbreaks { current ->
+                    // Save first so a brand-new preset can be global too.
+                    val saved = if (draft.name.isNotBlank() && draft.prompt.isNotBlank()) {
+                        current.upsert(draft.copy(name = draft.name.trim()))
+                    } else {
+                        current
+                    }
+                    saved.applyGlobal(if (checked) id else null)
+                }
+            }
+        }
+    }
+
     SettingsScaffold(stringResource(if (presetId == null) R.string.jailbreaks_add else R.string.jailbreaks_edit), onDone) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -525,7 +938,7 @@ fun JailbreakEditorScreen(presetId: String?, onDone: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (loaded && presetId != null && existing == null) {
-                item(key = "missing") { SectionCaption(stringResource(R.string.jailbreaks_missing)) }
+                item(key = "missing") { StatusCard(stringResource(R.string.jailbreaks_missing)) }
             }
             item(key = "name") {
                 FormField(
@@ -546,11 +959,18 @@ fun JailbreakEditorScreen(presetId: String?, onDone: () -> Unit) {
             item(key = "prompt-toggle") {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        stringResource(R.string.jailbreaks_prompt) + " · " + draft.prompt.length,
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
+                        stringResource(R.string.jailbreaks_prompt),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
-                    TextButton(onClick = { promptHidden = !hidePrompt }, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) {
+                    Spacer(Modifier.size(8.dp))
+                    TagPill(stringResource(R.string.jailbreaks_prompt_chars, draft.prompt.length))
+                    Box(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = { promptHidden = !hidePrompt },
+                        modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                    ) {
                         Text(stringResource(if (hidePrompt) R.string.jailbreaks_prompt_show else R.string.jailbreaks_prompt_hide))
                     }
                 }
@@ -567,43 +987,24 @@ fun JailbreakEditorScreen(presetId: String?, onDone: () -> Unit) {
                 }
             }
             item(key = "global") {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
-                        Text(stringResource(R.string.jailbreaks_apply_always), style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            stringResource(R.string.jailbreaks_apply_always_hint),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                SettingCard(
+                    icon = MaterialSymbols.Rounded.Push_pin,
+                    title = stringResource(R.string.jailbreaks_apply_always),
+                    summary = stringResource(R.string.jailbreaks_apply_always_hint),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    selected = isGlobal,
+                    centerBadge = true,
+                    badgeContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                    badgeContent = MaterialTheme.colorScheme.onTertiaryContainer,
+                    onClick = { toggleGlobal(!isGlobal) },
+                    trailing = {
+                        Switch(
+                            checked = isGlobal,
+                            onCheckedChange = { checked -> toggleGlobal(checked) },
+                            modifier = Modifier.morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
                         )
-                    }
-                    Switch(
-                        checked = isGlobal,
-                        onCheckedChange = { checked ->
-                            val id = draft.id
-                            scope.launch {
-                                runCatching {
-                                    container.settings.updateJailbreaks { current ->
-                                        // Save first so a brand-new preset can be global too.
-                                        val saved = if (draft.name.isNotBlank() && draft.prompt.isNotBlank()) {
-                                            current.upsert(draft.copy(name = draft.name.trim()))
-                                        } else {
-                                            current
-                                        }
-                                        saved.applyGlobal(if (checked) id else null)
-                                    }
-                                }
-                            }
-                        },
-                     modifier = Modifier.morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.92f),)
-                }
-            }
-            if (existing != null) {
-                item(key = "duplicate") {
-                    TextButton(onClick = {
-                        draft = draft.copy(id = UUID.randomUUID().toString(), name = draft.name + " copy", builtIn = false)
-                        promptHidden = true
-                    }, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) { Text(stringResource(R.string.jailbreaks_duplicate)) }
-                }
+                    },
+                )
             }
             item(key = "tags") {
                 FormField(
@@ -618,17 +1019,24 @@ fun JailbreakEditorScreen(presetId: String?, onDone: () -> Unit) {
             }
             if (saveError) {
                 item(key = "save-error") {
-                    Text(
-                        stringResource(R.string.jailbreaks_save_error),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            stringResource(R.string.jailbreaks_save_error),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        )
+                    }
                 }
             }
             item(key = "save") {
-                TextButton(
+                Button(
                     onClick = {
-                        if (saving) return@TextButton
+                        if (saving) return@Button
                         saving = true
                         saveError = false
                         val toSave = draft.copy(name = draft.name.trim())
@@ -646,28 +1054,56 @@ fun JailbreakEditorScreen(presetId: String?, onDone: () -> Unit) {
                         }
                     },
                     enabled = !saving && loaded && draft.name.isNotBlank() && draft.prompt.isNotBlank(),
-                 modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),) { Text(stringResource(R.string.settings_save)) }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                        .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                ) {
+                    if (saving) {
+                        CircularProgressIndicator(Modifier.padding(end = 8.dp).size(18.dp))
+                    }
+                    Text(stringResource(R.string.settings_save))
+                }
             }
-            item(key = "delete") {
-                if (existing != null) {
-                    TextButton(
-                        onClick = {
-                            if (saving) return@TextButton
-                            saving = true
-                            saveError = false
-                            val id = draft.id
-                            scope.launch {
-                                runCatching { container.settings.updateJailbreaks { it.remove(id) } }
-                                    .onSuccess { onDone() }
-                                    .onFailure {
-                                        saving = false
-                                        saveError = true
-                                    }
-                            }
-                        },
-                        enabled = !saving,
-                     modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),) {
-                        Text(stringResource(R.string.jailbreaks_delete), color = MaterialTheme.colorScheme.error)
+            if (existing != null) {
+                item(key = "duplicate-delete") {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                draft = draft.copy(id = UUID.randomUUID().toString(), name = draft.name + " copy", builtIn = false)
+                                promptHidden = true
+                            },
+                            modifier = Modifier.weight(1f)
+                                .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                        ) { Text(stringResource(R.string.jailbreaks_duplicate)) }
+                        OutlinedButton(
+                            onClick = {
+                                if (saving) return@OutlinedButton
+                                saving = true
+                                saveError = false
+                                val id = draft.id
+                                scope.launch {
+                                    runCatching { container.settings.updateJailbreaks { it.remove(id) } }
+                                        .onSuccess { onDone() }
+                                        .onFailure {
+                                            saving = false
+                                            saveError = true
+                                        }
+                                }
+                            },
+                            enabled = !saving,
+                            modifier = Modifier.weight(1f)
+                                .morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                        ) {
+                            Icon(
+                                MaterialSymbols.Rounded.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                            Text(stringResource(R.string.jailbreaks_delete), color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }

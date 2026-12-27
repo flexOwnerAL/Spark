@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -62,6 +63,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,6 +71,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Arrow_upward
 import com.composables.icons.materialsymbols.rounded.Attach_file
@@ -78,13 +81,15 @@ import com.composables.icons.materialsymbols.rounded.Mic
 import com.composables.icons.materialsymbols.roundedfilled.Stop
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.attachments.Attachment
+import dev.omma.md3agent.data.settings.ComposerBackground
+import dev.omma.md3agent.data.settings.ComposerOptions
+import dev.omma.md3agent.data.settings.ComposerSendStyle
+import dev.omma.md3agent.data.settings.ComposerShape
 import dev.omma.md3agent.ui.haptics.clickHaptics
 import dev.omma.md3agent.ui.haptics.rememberHaptics
 import dev.omma.md3agent.voice.DictationState
 
 private val InlineShape = RoundedCornerShape(percent = 50)
-private val StackedShape = RoundedCornerShape(28.dp)
-private const val MAX_VISIBLE_LINES = 8
 private const val SENT_FADE_MS = 160
 
 @Composable
@@ -107,6 +112,7 @@ fun ChatInput(
     focusRequester: FocusRequester = remember { FocusRequester() },
     onLetterTyped: (Offset) -> Unit = {},
     steerable: Boolean = false,
+    composer: ComposerOptions = ComposerOptions(),
 ) {
     val haptics = rememberHaptics()
     val dictationState = dictation?.state ?: DictationState.Idle
@@ -115,7 +121,7 @@ fun ChatInput(
     val action = when {
         isStreaming && !steering -> ComposerAction.STOP
         dictationState is DictationState.Recording -> ComposerAction.FINISH_DICTATION
-        canSend || dictation == null || dictationState == DictationState.Transcribing -> ComposerAction.SEND
+        canSend || dictation == null || !composer.showMicButton || dictationState == DictationState.Transcribing -> ComposerAction.SEND
         else -> ComposerAction.DICTATE
     }
     var wrappedAt by remember { mutableStateOf<Int?>(null) }
@@ -126,14 +132,25 @@ fun ChatInput(
     var attachOpen by remember { mutableStateOf(false) }
     val leading: (() -> Unit)? = when {
         isDictating -> dictation?.onCancel
+        !composer.showAttachButton -> null
         attachMenu != null -> ({ attachOpen = true })
         else -> onAttach
     }
 
+    val scheme = MaterialTheme.colorScheme
+    val (containerColor, contentColor) = when (composer.background) {
+        ComposerBackground.SURFACE -> scheme.surfaceContainerHigh to scheme.onSurface
+        ComposerBackground.ACCENT -> scheme.primaryContainer to scheme.onPrimaryContainer
+        ComposerBackground.TRANSLUCENT -> scheme.surfaceContainerHigh.copy(alpha = TRANSLUCENT_ALPHA) to scheme.onSurface
+        ComposerBackground.INVERSE -> scheme.inverseSurface to scheme.inverseOnSurface
+        ComposerBackground.CUSTOM -> composer.backgroundArgb
+            ?.let { argb -> Color(argb or OPAQUE_ALPHA).let { it to readableContentColor(it) } }
+            ?: (scheme.surfaceContainerHigh to scheme.onSurface)
+    }
     val leadingButton = @Composable {
         leading?.let { click ->
             Box {
-                LeadingButton(isDictating, attachIcon, click)
+                LeadingButton(isDictating, attachIcon, contentColor, click)
                 if (attachMenu != null) {
                     DropdownMenu(expanded = attachOpen && !isDictating, onDismissRequest = { attachOpen = false }, modifier = Modifier.clickHaptics()) {
                         attachMenu { attachOpen = false }
@@ -149,6 +166,8 @@ fun ChatInput(
         }
         ActionButton(
             action = action,
+            sendStyle = composer.sendStyle,
+            contentColor = contentColor,
             enabled = action != ComposerAction.SEND || (canSend && !isDictating),
             onClick = {
                 haptics.confirm()
@@ -170,6 +189,8 @@ fun ChatInput(
         } else {
             Box(fieldModifier) {
                 MessageField(
+                    composer = composer,
+                    contentColor = contentColor,
                     text = text,
                     onTextChange = onTextChange,
                     focusRequester = focusRequester,
@@ -178,14 +199,22 @@ fun ChatInput(
                     onPasteImages = onPasteImages,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                sentText?.let { SentTextFade(it, onFaded = { sentText = null }) }
+                sentText?.let { SentTextFade(it, containerColor, contentColor, composer.clampedTextScale, onFaded = { sentText = null }) }
             }
         }
     }
 
+    val radius = composer.clampedCornerRadiusDp.dp
     Surface(
-        shape = if (stacked || attachments.isNotEmpty() || isImporting) StackedShape else InlineShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = when (composer.shape) {
+            ComposerShape.PILL ->
+                if (stacked || attachments.isNotEmpty() || isImporting) RoundedCornerShape(radius) else InlineShape
+            ComposerShape.ROUNDED -> RoundedCornerShape(radius)
+            ComposerShape.SQUARE -> RoundedCornerShape(SQUARE_RADIUS)
+        },
+        color = containerColor,
+        contentColor = contentColor,
+        border = if (composer.border) BorderStroke(1.dp, scheme.outlineVariant) else null,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(COMPOSER_INSET).animateContentSize()) {
@@ -212,9 +241,8 @@ fun ChatInput(
 }
 
 @Composable
-private fun BoxScope.SentTextFade(text: String, onFaded: () -> Unit) {
+private fun BoxScope.SentTextFade(text: String, containerColor: Color, contentColor: Color, textScale: Float, onFaded: () -> Unit) {
     val alpha = remember(text) { Animatable(1f) }
-    val colors = MaterialTheme.colorScheme
     LaunchedEffect(text) {
         alpha.animateTo(0f, tween(SENT_FADE_MS))
         onFaded()
@@ -223,13 +251,13 @@ private fun BoxScope.SentTextFade(text: String, onFaded: () -> Unit) {
         Modifier
             .matchParentSize()
             .graphicsLayer { this.alpha = alpha.value }
-            .background(colors.surfaceContainerHigh),
+            .background(containerColor),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.onSurface,
+            style = MaterialTheme.typography.bodyLarge.let { it.copy(fontSize = (it.fontSize.value * textScale).sp) },
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(vertical = FIELD_VERTICAL_INSET),
@@ -245,12 +273,12 @@ private fun StopButton(onClick: () -> Unit) {
 }
 
 @Composable
-private fun LeadingButton(isDictating: Boolean, attachIcon: ImageVector, onClick: () -> Unit) {
+private fun LeadingButton(isDictating: Boolean, attachIcon: ImageVector, contentColor: Color, onClick: () -> Unit) {
     IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
         if (isDictating) {
-            Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.dictation_cancel))
+            Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.dictation_cancel), tint = contentColor)
         } else {
-            Icon(attachIcon, contentDescription = stringResource(R.string.chat_attach_file))
+            Icon(attachIcon, contentDescription = stringResource(R.string.chat_attach_file), tint = contentColor)
         }
     }
 }
@@ -258,6 +286,8 @@ private fun LeadingButton(isDictating: Boolean, attachIcon: ImageVector, onClick
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageField(
+    composer: ComposerOptions,
+    contentColor: Color,
     text: String,
     onTextChange: (String) -> Unit,
     focusRequester: FocusRequester,
@@ -267,7 +297,12 @@ private fun MessageField(
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val style = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
+    val baseStyle = MaterialTheme.typography.bodyLarge
+    val style = baseStyle.copy(
+        color = contentColor,
+        fontSize = (baseStyle.fontSize.value * composer.clampedTextScale).sp,
+        lineHeight = (baseStyle.lineHeight.value * composer.clampedTextScale).sp,
+    )
     val caret = remember { CaretTracker() }
     val field = rememberTextFieldState(text)
     val latestText by rememberUpdatedState(text)
@@ -288,7 +323,7 @@ private fun MessageField(
         state = field,
         inputTransformation = reportEdits,
         textStyle = style,
-        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = MAX_VISIBLE_LINES),
+        lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = composer.clampedMaxLines),
         cursorBrush = SolidColor(colors.primary),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         onTextLayout = { layout ->
@@ -303,7 +338,13 @@ private fun MessageField(
             .then(if (onPasteImages == null) Modifier else Modifier.contentReceiver(pastedImages(onPasteImages))),
         decorator = { inner ->
             Box(contentAlignment = Alignment.CenterStart, modifier = Modifier.padding(vertical = FIELD_VERTICAL_INSET)) {
-                if (field.text.isEmpty()) Text(stringResource(R.string.chat_input_placeholder), style = style, color = colors.onSurfaceVariant)
+                if (field.text.isEmpty()) {
+                    Text(
+                        composer.placeholder.ifBlank { stringResource(R.string.chat_input_placeholder) },
+                        style = style,
+                        color = contentColor.copy(alpha = PLACEHOLDER_ALPHA),
+                    )
+                }
                 Box(Modifier.onGloballyPositioned { caret.textCoordinates = it }) { inner() }
             }
         },
@@ -353,18 +394,15 @@ private enum class ComposerAction(val icon: ImageVector, @StringRes val descript
 }
 
 @Composable
-private fun ActionButton(action: ComposerAction, enabled: Boolean, onClick: () -> Unit) {
+private fun ActionButton(
+    action: ComposerAction,
+    sendStyle: ComposerSendStyle,
+    contentColor: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
-    FilledIconButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        colors = IconButtonDefaults.filledIconButtonColors(
-            disabledContainerColor = scheme.surfaceContainerHighest,
-            disabledContentColor = scheme.onSurfaceVariant,
-        ),
-        modifier = Modifier.size(ACTION_SIZE).morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.90f),
-    ) {
+    val icon: @Composable () -> Unit = {
         AnimatedContent(
             targetState = action,
             transitionSpec = { scaleIn() togetherWith scaleOut() },
@@ -373,4 +411,40 @@ private fun ActionButton(action: ComposerAction, enabled: Boolean, onClick: () -
             Icon(shown.icon, contentDescription = stringResource(shown.description))
         }
     }
+    val buttonModifier = Modifier.size(ACTION_SIZE).morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.90f)
+    when (sendStyle) {
+        ComposerSendStyle.FILLED -> FilledIconButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = CircleShape,
+            colors = IconButtonDefaults.filledIconButtonColors(
+                disabledContainerColor = scheme.surfaceContainerHighest,
+                disabledContentColor = scheme.onSurfaceVariant,
+            ),
+            modifier = buttonModifier,
+            content = icon,
+        )
+        ComposerSendStyle.TONAL -> FilledTonalIconButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = CircleShape,
+            modifier = buttonModifier,
+            content = icon,
+        )
+        ComposerSendStyle.PLAIN -> IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            colors = IconButtonDefaults.iconButtonColors(
+                contentColor = contentColor,
+                disabledContentColor = contentColor.copy(alpha = PLACEHOLDER_ALPHA),
+            ),
+            modifier = buttonModifier,
+            content = icon,
+        )
+    }
 }
+
+private val SQUARE_RADIUS = 8.dp
+private const val TRANSLUCENT_ALPHA = 0.72f
+private const val PLACEHOLDER_ALPHA = 0.6f
+private const val OPAQUE_ALPHA = 0xFF000000L

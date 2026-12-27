@@ -8,6 +8,45 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omma.md3agent.R
 
 sealed interface HomeDialog {
+    companion object {
+        /** Open dialog survives process death (ids only; content re-reads from state). */
+        val Saver = androidx.compose.runtime.saveable.listSaver<HomeDialog?, Any>(
+            save = { dialog ->
+                when (dialog) {
+                    null -> emptyList()
+                    is Trashed -> listOf("trashed", dialog.chatId)
+                    is RenameChat -> listOf("rename", dialog.chatId)
+                    is Move -> listOf("move") + dialog.chatIds
+                    is NewFolder -> listOf("newFolder") + dialog.moving
+                    is FolderMenu -> listOf("folderMenu", dialog.folderId)
+                    is EditFolder -> listOf("editFolder", dialog.folderId)
+                    is NewProject -> listOf("newProject") + dialog.moving
+                    is ProjectMenu -> listOf("projectMenu", dialog.projectId)
+                    is EditProject -> listOf("editProject", dialog.projectId)
+                    is DeleteForever -> listOf("deleteForever") + dialog.chatIds
+                    EmptyTrash -> listOf("emptyTrash")
+                }
+            },
+            restore = { saved ->
+                val ids = saved.drop(1).map { it as String }.toSet()
+                when (saved.firstOrNull() as String?) {
+                    "trashed" -> ids.firstOrNull()?.let(::Trashed)
+                    "rename" -> ids.firstOrNull()?.let(::RenameChat)
+                    "move" -> Move(ids)
+                    "newFolder" -> NewFolder(ids)
+                    "folderMenu" -> ids.firstOrNull()?.let(::FolderMenu)
+                    "editFolder" -> ids.firstOrNull()?.let(::EditFolder)
+                    "newProject" -> NewProject(ids)
+                    "projectMenu" -> ids.firstOrNull()?.let(::ProjectMenu)
+                    "editProject" -> ids.firstOrNull()?.let(::EditProject)
+                    "deleteForever" -> DeleteForever(ids)
+                    "emptyTrash" -> EmptyTrash
+                    else -> null
+                }
+            },
+        )
+    }
+
     data class Trashed(val chatId: String) : HomeDialog
     data class RenameChat(val chatId: String) : HomeDialog
     data class Move(val chatIds: Set<String>) : HomeDialog
@@ -109,6 +148,7 @@ fun HomeDialogHost(dialog: HomeDialog?, state: HomeUiState, viewModel: HomeViewM
                 onAddFile = { fileName, content -> viewModel.addProjectFile(target.id, fileName, content) },
                 onDeleteFile = viewModel::deleteProjectFile,
                 onDismiss = dismiss,
+                onRestoreFile = viewModel::restoreProjectFile,
             )
         }
         is HomeDialog.DeleteForever -> DeleteChatsDialog(

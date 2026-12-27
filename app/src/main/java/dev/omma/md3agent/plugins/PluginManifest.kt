@@ -9,7 +9,8 @@ import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * A Spark plugin is one JSON manifest in a `.sparkplugin` file:
+ * A Spark plugin is one JSON manifest in a `.plugin` file
+ * (the legacy `.sparkplugin` extension is accepted too):
  *
  * ```json
  * {
@@ -124,7 +125,7 @@ object PluginManifests {
         }
         val manifest = runCatching {
             json.decodeFromString(PluginManifest.serializer(), bytes.decodeToString())
-        }.getOrElse { throw PluginException("Not a valid .sparkplugin manifest: ${it.message}") }
+        }.getOrElse { throw PluginException("Not a valid .plugin manifest: ${it.message}") }
         validate(manifest)
         return manifest
     }
