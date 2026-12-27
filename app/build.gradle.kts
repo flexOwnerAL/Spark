@@ -22,8 +22,8 @@ android {
         applicationId = "org.emy.agent"
         minSdk = 29
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.9.9-emy19"
+        versionCode = 35
+        versionName = "0.9.9-emy20"
 
         ndk { abiFilters += "arm64-v8a" }
     }

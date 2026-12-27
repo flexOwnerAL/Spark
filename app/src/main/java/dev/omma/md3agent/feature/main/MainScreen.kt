@@ -175,7 +175,9 @@ fun MainScreen(
                     onSelect = { target -> if (target == tab) reselects.tryEmit(target) else open(target) },
                     onNewChat = {
                         haptics.tap()
-                        home.expectNewChatInProject(null)
+                        // "+" inside a project/folder creates the chat there,
+                        // not in the general list.
+                        if (tab == MainTab.CHATS) home.expectNewChatInCurrent() else home.expectNewChatInProject(null)
                         if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
                     },
                     modifier = Modifier

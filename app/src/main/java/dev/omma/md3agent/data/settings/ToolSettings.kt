@@ -17,6 +17,7 @@ data class ToolSettings(
     val mcpServers: List<McpServer> = emptyList(),
     val memory: MemorySettings = MemorySettings(),
     val phoneUse: PhoneUseSettings = PhoneUseSettings(),
+    val integrations: IntegrationSettings = IntegrationSettings(),
 ) {
     fun permission(toolName: String, default: ToolPermission): ToolPermission = permissions[toolName] ?: default
 
@@ -237,4 +238,37 @@ data class PhoneUseSettings(
         const val DEFAULT_CURSOR_SIZE = 1f
         const val DEFAULT_SOUND_VOLUME = 0.6f
     }
+}
+
+/**
+ * Connected accounts for the Gmail / GitHub / Telegram tools. Stored inside
+ * [ToolSettings], which SettingsRepository encrypts as a whole, so tokens
+ * never sit in plain preferences and are stripped from backups.
+ */
+@Serializable
+data class IntegrationSettings(
+    val gmailClientId: String = "",
+    val gmailClientSecret: String = "",
+    val gmailAccessToken: String = "",
+    val gmailRefreshToken: String = "",
+    val gmailEmail: String = "",
+    val gmailExpiresAt: Long = 0L,
+    val githubToken: String = "",
+    val githubLogin: String = "",
+    val telegramBotToken: String = "",
+    val telegramBotUsername: String = "",
+) {
+    val gmailConnected: Boolean get() = gmailAccessToken.isNotBlank() || gmailRefreshToken.isNotBlank()
+    val githubConnected: Boolean get() = githubToken.isNotBlank()
+    val telegramConnected: Boolean get() = telegramBotToken.isNotBlank()
+
+    /** Backup-safe copy: account names stay, every secret goes. */
+    fun withoutSecrets(): IntegrationSettings = copy(
+        gmailClientSecret = "",
+        gmailAccessToken = "",
+        gmailRefreshToken = "",
+        gmailExpiresAt = 0L,
+        githubToken = "",
+        telegramBotToken = "",
+    )
 }

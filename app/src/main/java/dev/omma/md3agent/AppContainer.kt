@@ -78,6 +78,23 @@ import dev.omma.md3agent.system.shell.AccessStatus
 import dev.omma.md3agent.system.shell.ShellAccess
 import dev.omma.md3agent.tools.ToolRegistry
 import dev.omma.md3agent.plugins.PluginManager
+import dev.omma.md3agent.data.integrations.GitHubClient
+import dev.omma.md3agent.data.integrations.GmailClient
+import dev.omma.md3agent.data.integrations.GmailSignIn
+import dev.omma.md3agent.data.integrations.TelegramClient
+import dev.omma.md3agent.tools.integrations.GitHubCreateIssueTool
+import dev.omma.md3agent.tools.integrations.GitHubIssuesTool
+import dev.omma.md3agent.tools.integrations.GitHubNotificationsTool
+import dev.omma.md3agent.tools.integrations.GitHubPullRequestsTool
+import dev.omma.md3agent.tools.integrations.GitHubReposTool
+import dev.omma.md3agent.tools.integrations.GitHubSearchCodeTool
+import dev.omma.md3agent.tools.integrations.GmailLabelsTool
+import dev.omma.md3agent.tools.integrations.GmailReadTool
+import dev.omma.md3agent.tools.integrations.GmailSearchTool
+import dev.omma.md3agent.tools.integrations.GmailSendTool
+import dev.omma.md3agent.tools.integrations.TelegramBotInfoTool
+import dev.omma.md3agent.tools.integrations.TelegramSendTool
+import dev.omma.md3agent.tools.integrations.TelegramUpdatesTool
 import dev.omma.md3agent.data.reminders.ReminderRepository
 import dev.omma.md3agent.system.reminders.ClockApp
 import dev.omma.md3agent.system.reminders.ReminderAlarms
@@ -230,6 +247,10 @@ class AppContainer(context: Context) {
     val mcpSignIn = McpSignIn(mcpOAuth, settings)
     val mcp = McpToolbox(httpClients, attachments, prompts, mcpOAuth, ::saveMcpSession, applicationScope)
     val plugins = PluginManager(appContext, httpClients, applicationScope)
+    val gmailClient = GmailClient(httpClients, settings)
+    val gmailSignIn = GmailSignIn(httpClients, settings, gmailClient)
+    val githubClient = GitHubClient(httpClients)
+    val telegramClient = TelegramClient(httpClients)
 
     val tools = ToolRegistry(
         listOf(
@@ -294,6 +315,19 @@ class AppContainer(context: Context) {
             SaveNoteTool(deviceFiles),
             ReadNotesTool(deviceFiles),
             DeleteNoteTool(deviceFiles),
+            GmailSearchTool(gmailClient),
+            GmailReadTool(gmailClient),
+            GmailSendTool(gmailClient),
+            GmailLabelsTool(gmailClient),
+            GitHubReposTool(githubClient),
+            GitHubIssuesTool(githubClient),
+            GitHubCreateIssueTool(githubClient),
+            GitHubPullRequestsTool(githubClient),
+            GitHubSearchCodeTool(githubClient),
+            GitHubNotificationsTool(githubClient),
+            TelegramSendTool(telegramClient),
+            TelegramUpdatesTool(telegramClient),
+            TelegramBotInfoTool(telegramClient),
         ),
         sources = listOf(mcp, plugins),
     )

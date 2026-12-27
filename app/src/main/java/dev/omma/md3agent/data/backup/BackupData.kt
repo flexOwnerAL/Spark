@@ -389,6 +389,7 @@ object BackupSecrets {
                 }
         },
         memory = tools.memory.copy(embeddingApiKey = ""),
+        integrations = tools.integrations.withoutSecrets(),
     )
 
     /** Plugin manifests can carry auth headers; they do not go into backups. */
@@ -458,6 +459,7 @@ object BackupSecrets {
                     )
                 },
                 memory = imported.tools.memory.copy(embeddingApiKey = current.tools.memory.embeddingApiKey),
+                integrations = current.tools.integrations,
             ),
             ipRotation = imported.ipRotation.copy(
                 changeUrl = current.ipRotation.changeUrl,

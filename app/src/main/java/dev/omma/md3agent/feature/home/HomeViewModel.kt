@@ -273,6 +273,15 @@ class HomeViewModel(
     /** The composer creates the chat row on the first message; leave the project note for it. */
     fun expectNewChatInProject(projectId: String?) = chats.expectNewChatInProject(projectId)
 
+    /** New chat from the current filter: project/folder chats stay in that project/folder. */
+    fun expectNewChatInCurrent() {
+        when (val current = state.value.filter) {
+            is ChatFilter.Project -> chats.expectNewChatIn(projectId = current.id)
+            is ChatFilter.Folder -> chats.expectNewChatIn(folderId = current.id)
+            else -> chats.expectNewChatIn()
+        }
+    }
+
     private fun ChatSummary.belongsTo(filter: ChatFilter): Boolean = when (filter) {
         ChatFilter.All -> trashedAt == null && archivedAt == null
         is ChatFilter.Folder -> trashedAt == null && archivedAt == null && folderId == filter.id

@@ -1691,4 +1691,6 @@
     <string name="onboarding_language_body">Spark spricht diese Sprachen. Du kannst sie später in den Einstellungen ändern.</string>
     <string name="jailbreaks_credit">Die Idee für den Jailbreaks-Tab stammt aus dem Fork:</string>
     <string name="dashboard_title">Statistik</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

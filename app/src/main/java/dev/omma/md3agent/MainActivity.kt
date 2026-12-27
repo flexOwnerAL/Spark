@@ -126,6 +126,9 @@ class MainActivity : ComponentActivity() {
         intent?.data?.takeIf(container.mcpSignIn::isCallback)?.let { callback ->
             container.applicationScope.launch { container.mcpSignIn.complete(callback) }
         }
+        intent?.data?.takeIf(container.gmailSignIn::isCallback)?.let { callback ->
+            container.applicationScope.launch { container.gmailSignIn.complete(callback) }
+        }
     }
 
     companion object {

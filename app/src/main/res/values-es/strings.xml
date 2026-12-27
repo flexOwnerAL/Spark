@@ -1705,4 +1705,6 @@
     <string name="onboarding_language_body">Spark habla estos idiomas. Puedes cambiarlo luego en ajustes.</string>
     <string name="jailbreaks_credit">La idea de la pestaña Jailbreaks se tomó del fork:</string>
     <string name="dashboard_title">Estadísticas</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

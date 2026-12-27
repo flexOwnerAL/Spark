@@ -57,6 +57,7 @@ import dev.omma.md3agent.feature.settings.ToolSettingsScreen
 import dev.omma.md3agent.feature.settings.McpServerEditorScreen
 import dev.omma.md3agent.feature.settings.McpServersScreen
 import dev.omma.md3agent.feature.settings.PluginsSettingsScreen
+import dev.omma.md3agent.feature.settings.IntegrationsSettingsScreen
 import dev.omma.md3agent.feature.settings.VoiceProviderEditorScreen
 import dev.omma.md3agent.feature.settings.VoiceSettingsScreen
 import dev.omma.md3agent.ui.haptics.clickHaptics
@@ -183,6 +184,7 @@ private fun AppNavGraph(
                     phoneUse = { navController.navigate(PhoneUseRoute) },
                     mcp = { navController.navigate(McpServersRoute) },
                     plugins = { navController.navigate(PluginsSettingsRoute) },
+                    integrations = { navController.navigate(IntegrationsSettingsRoute) },
                     mode = { navController.navigate(ModeRoute) },
                     editAgent = { navController.navigate(AgentEditorRoute(it)) },
                 ),
@@ -301,6 +303,7 @@ private fun AppNavGraph(
             )
         }
         screen<PluginsSettingsRoute>(backMotion) { PluginsSettingsScreen(onBack = navController::popBackStack) }
+        screen<IntegrationsSettingsRoute>(backMotion) { IntegrationsSettingsScreen(onBack = navController::popBackStack) }
         screen<McpServersRoute>(backMotion) {
             McpServersScreen(
                 onBack = navController::popBackStack,

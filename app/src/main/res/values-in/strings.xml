@@ -1677,4 +1677,6 @@
     <string name="onboarding_language_body">Spark berbicara bahasa-bahasa ini. Kamu bisa mengubahnya nanti di pengaturan.</string>
     <string name="jailbreaks_credit">Ide tab Jailbreaks diambil dari fork:</string>
     <string name="dashboard_title">Statistik</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

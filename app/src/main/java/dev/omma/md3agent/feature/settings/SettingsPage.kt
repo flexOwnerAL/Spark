@@ -11,6 +11,7 @@ import com.composables.icons.materialsymbols.rounded.Extension
 import com.composables.icons.materialsymbols.rounded.Face
 import com.composables.icons.materialsymbols.rounded.Handyman
 import com.composables.icons.materialsymbols.rounded.Hub
+import com.composables.icons.materialsymbols.rounded.Link
 import com.composables.icons.materialsymbols.rounded.Info
 import com.composables.icons.materialsymbols.rounded.Mic
 import com.composables.icons.materialsymbols.rounded.Neurology
@@ -53,6 +54,7 @@ enum class SettingsPage(
     TOOL_PRESETS(MaterialSymbols.Rounded.Shield_lock, R.string.settings_tool_presets, SettingsSection.CAPABILITIES),
     MCP(MaterialSymbols.Rounded.Extension, R.string.settings_mcp, SettingsSection.CAPABILITIES, { it.mcp }),
     PLUGINS(MaterialSymbols.Rounded.Extension, R.string.settings_plugins, SettingsSection.CAPABILITIES),
+    INTEGRATIONS(MaterialSymbols.Rounded.Link, R.string.settings_integrations, SettingsSection.CAPABILITIES),
     PHONE_USE(MaterialSymbols.Rounded.Touch_app, R.string.settings_phone_use, SettingsSection.CAPABILITIES, { it.phoneControl }),
     ACCESS(MaterialSymbols.Rounded.Shield_person, R.string.settings_access, SettingsSection.CAPABILITIES, { it.shellAndFiles }),
     ASSISTANT_INVOKE(MaterialSymbols.Rounded.Auto_awesome, R.string.settings_assistant_invoke, SettingsSection.SYSTEM),

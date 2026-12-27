@@ -1705,4 +1705,6 @@
     <string name="onboarding_language_body">O Spark fala estes idiomas. Você pode mudar depois nas configurações.</string>
     <string name="jailbreaks_credit">A ideia da aba Jailbreaks foi tirada do fork:</string>
     <string name="dashboard_title">Estatísticas</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

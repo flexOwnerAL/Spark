@@ -1677,4 +1677,6 @@
     <string name="onboarding_language_body">Spark nói các ngôn ngữ này. Bạn có thể đổi sau trong cài đặt.</string>
     <string name="jailbreaks_credit">Ý tưởng cho tab Jailbreaks được lấy từ fork:</string>
     <string name="dashboard_title">Thống kê</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

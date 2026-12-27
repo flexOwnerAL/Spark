@@ -1859,4 +1859,6 @@
     <string name="appearance_nav_icon_size">Размер иконок навигации</string>
     <string name="appearance_nav_new_chat">Кнопка нового чата</string>
     <string name="appearance_nav_new_chat_summary">Круглая кнопка рядом с навигацией</string>
+    <string name="settings_integrations">Интеграции</string>
+    <string name="settings_integrations_summary">Gmail, GitHub и Telegram для агента</string>
 </resources>

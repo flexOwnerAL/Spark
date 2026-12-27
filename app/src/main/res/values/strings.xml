@@ -1853,4 +1853,6 @@
     <string name="appearance_nav_icon_size">Navigation icon size</string>
     <string name="appearance_nav_new_chat">New chat button</string>
     <string name="appearance_nav_new_chat_summary">The round button attached to the navigation</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

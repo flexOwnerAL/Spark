@@ -1691,4 +1691,6 @@
     <string name="onboarding_language_body">Spark bu dilleri konuşuyor. Daha sonra ayarlardan değiştirebilirsin.</string>
     <string name="jailbreaks_credit">Jailbreaks sekmesi fikri şu fork\'tan alındı:</string>
     <string name="dashboard_title">İstatistik</string>
+    <string name="settings_integrations">Integrations</string>
+    <string name="settings_integrations_summary">Gmail, GitHub and Telegram for the agent</string>
 </resources>

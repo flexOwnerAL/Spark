@@ -131,6 +131,11 @@ fun HomeScreen(
                             viewModel.expectNewChatInProject(collection.id)
                             onOpenChat(null)
                         }
+                    } else if (collection is ChatFilter.Folder) {
+                        BarAction(MaterialSymbols.Rounded.Add, R.string.home_new_chat) {
+                            viewModel.expectNewChatInCurrent()
+                            onOpenChat(null)
+                        }
                     } else if (state.hasProvider && collection == null) {
                         DefaultAgentButton(
                             look = AgentLook.of(state.agents.active),
@@ -162,7 +167,7 @@ fun HomeScreen(
                         onFolderMenu = { dialog = HomeDialog.FolderMenu(it.id) },
                         onProjectMenu = { dialog = HomeDialog.ProjectMenu(it.id) },
                         onNewProject = { dialog = HomeDialog.NewProject() },
-                        onNewChat = { onOpenChat(null) },
+                        onNewChat = { viewModel.expectNewChatInCurrent(); onOpenChat(null) },
                         onOpenLibrary = onOpenLibrary,
                         searchRequests = searchRequests,
                     )
@@ -202,7 +207,7 @@ fun HomeScreen(
                             onFolderMenu = { dialog = HomeDialog.FolderMenu(it.id) },
                             onProjectMenu = { dialog = HomeDialog.ProjectMenu(it.id) },
                             onNewProject = { dialog = HomeDialog.NewProject() },
-                            onNewChat = { onOpenChat(null) },
+                            onNewChat = { viewModel.expectNewChatInCurrent(); onOpenChat(null) },
                             onOpenLibrary = onOpenLibrary,
                             searchRequests = searchRequests,
                         )

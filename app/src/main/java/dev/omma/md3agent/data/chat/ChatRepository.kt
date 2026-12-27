@@ -87,8 +87,9 @@ class ChatRepository(
 
     suspend fun history(chatId: String): List<MessageEntity> = messageDao.path(chatId)
 
-    suspend fun createChat(title: String, selection: ModelSelection, agentId: String, projectId: String? = null): ChatEntity {
+    suspend fun createChat(title: String, selection: ModelSelection, agentId: String, projectId: String? = null, folderId: String? = null): ChatEntity {
         val now = clock()
+        val pending = consumePendingDestination(now)
         val chat = ChatEntity(
             id = UUID.randomUUID().toString(),
             title = title,
@@ -98,7 +99,8 @@ class ChatRepository(
             modelId = selection.modelId,
             reasoningEffort = selection.reasoningEffort?.wireName,
             agentId = agentId,
-            projectId = projectId ?: consumePendingProject(now),
+            folderId = folderId ?: pending?.folderId,
+            projectId = projectId ?: pending?.projectId,
         )
         chatDao.insert(chat)
         return chat
@@ -306,17 +308,24 @@ class ChatRepository(
      * behind instead of threading an id through the chat screen. It expires so a
      * forgotten note cannot adopt an unrelated chat later.
      */
-    fun expectNewChatInProject(projectId: String?) {
-        pendingProject = projectId?.let { it to clock() }
+    fun expectNewChatInProject(projectId: String?) = expectNewChatIn(projectId = projectId)
+
+    /** The next chat belongs to this project and/or folder (null = general list). */
+    fun expectNewChatIn(projectId: String? = null, folderId: String? = null) {
+        pendingDestination =
+            if (projectId == null && folderId == null) null
+            else PendingDestination(projectId, folderId, clock())
     }
 
-    private fun consumePendingProject(now: Long): String? {
-        val pending = pendingProject ?: return null
-        pendingProject = null
-        return pending.first.takeIf { now - pending.second <= PENDING_PROJECT_TTL_MS }
+    private fun consumePendingDestination(now: Long): PendingDestination? {
+        val pending = pendingDestination ?: return null
+        pendingDestination = null
+        return pending.takeIf { now - it.at <= PENDING_PROJECT_TTL_MS }
     }
 
-    private var pendingProject: Pair<String, Long>? = null
+    private data class PendingDestination(val projectId: String?, val folderId: String?, val at: Long)
+
+    private var pendingDestination: PendingDestination? = null
 
     /**
      * Project instructions and files as one system-prompt block for a chat, or null

@@ -97,6 +97,9 @@ data object McpServersRoute
 data object PluginsSettingsRoute
 
 @Serializable
+data object IntegrationsSettingsRoute
+
+@Serializable
 data class McpServerEditorRoute(val serverId: String? = null)
 
 @Serializable

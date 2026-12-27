@@ -231,10 +231,14 @@ private fun TabButton(
         modifier = modifier,
     ) {
         Icon(tab.icon, contentDescription = stringResource(tab.label), modifier = Modifier.size(ButtonDefaults.IconSize * iconScale.coerceIn(MIN_ICON_SCALE, MAX_ICON_SCALE)))
+        // No horizontal expand/shrink: while the label's width animates it
+        // is clipped to a few dp and ellipsizes to "..." before the name
+        // appears. The label takes its full width immediately and only
+        // fades, so switching tabs shows the name at once.
         AnimatedVisibility(
             visible = showLabel,
-            enter = fadeIn() + expandHorizontally(LayoutMotion.settle()),
-            exit = fadeOut() + shrinkHorizontally(LayoutMotion.settle()),
+            enter = fadeIn(),
+            exit = fadeOut(),
         ) {
             Text(
                 stringResource(tab.label),
