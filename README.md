@@ -1,6 +1,8 @@
 <p align="center">
-  <img src="docs/banner.png" alt="Spark">
+  <img src="docs/logo.png" width="120" alt="Spark">
 </p>
+
+## Spark
 
 <p align="center">
   Spark by <b>EmyShot</b> — an Android AI agent built around deep customization.
