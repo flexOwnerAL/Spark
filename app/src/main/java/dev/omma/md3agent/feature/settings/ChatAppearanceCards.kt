@@ -173,7 +173,7 @@ internal fun ChatAppearancePreview(chat: ChatSettings, modifier: Modifier = Modi
                             startedAt = now - PREVIEW_REPLY_MS,
                             finishedAt = now,
                             usage = null,
-                            end = ReplyEnd(emptyList(), ReplyUi(emptyList(), emptyList()), replyText, isLatest = false),
+                            end = ReplyEnd(emptyList(), ReplyUi(emptyList()), replyText, isLatest = false),
                             anchor = MessageEntity(
                                 id = "preview-reply",
                                 chatId = "preview",
@@ -277,6 +277,28 @@ internal fun ChatAppearanceSections(appearance: ChatAppearance, onChange: (ChatA
                 steps = ChatAppearance.MAX_BUBBLE_RADIUS_DP - ChatAppearance.MIN_BUBBLE_RADIUS_DP - 1,
                 valueLabel = { stringResource(R.string.chat_appearance_dp_value, it.roundToInt()) },
                 onCommit = { onChange(appearance.copy(bubbleRadiusDp = it.roundToInt())) },
+                shape = shape,
+            )
+        }
+        card("bubble-border") { shape ->
+            SwitchCard(
+                icon = MaterialSymbols.Rounded.Chat,
+                title = stringResource(R.string.chat_appearance_bubble_border),
+                summary = stringResource(R.string.chat_appearance_bubble_border_summary),
+                checked = appearance.bubbleBorder,
+                onCheckedChange = { onChange(appearance.copy(bubbleBorder = it)) },
+                shape = shape,
+            )
+        }
+        card("bubble-shadow") { shape ->
+            SliderCard(
+                icon = MaterialSymbols.Rounded.Layers,
+                title = stringResource(R.string.chat_appearance_bubble_shadow),
+                value = appearance.bubbleShadowDp.toFloat(),
+                range = ChatAppearance.MIN_BUBBLE_SHADOW_DP.toFloat()..ChatAppearance.MAX_BUBBLE_SHADOW_DP.toFloat(),
+                steps = ChatAppearance.MAX_BUBBLE_SHADOW_DP - ChatAppearance.MIN_BUBBLE_SHADOW_DP - 1,
+                valueLabel = { stringResource(R.string.chat_appearance_dp_value, it.roundToInt()) },
+                onCommit = { onChange(appearance.copy(bubbleShadowDp = it.roundToInt())) },
                 shape = shape,
             )
         }
@@ -600,7 +622,7 @@ internal fun CustomColorCard(
 }
 
 @get:StringRes
-private val ChatFont.label: Int
+internal val ChatFont.label: Int
     get() = when (this) {
         ChatFont.DEFAULT -> R.string.chat_font_default
         ChatFont.SANS -> R.string.chat_font_sans
@@ -610,7 +632,7 @@ private val ChatFont.label: Int
     }
 
 @get:StringRes
-private val BubbleColor.label: Int
+internal val BubbleColor.label: Int
     get() = when (this) {
         BubbleColor.PRIMARY_CONTAINER -> R.string.chat_bubble_primary_container
         BubbleColor.PRIMARY -> R.string.chat_bubble_primary
@@ -625,7 +647,7 @@ private val BubbleColor.label: Int
     }
 
 @get:StringRes
-private val AssistantBubble.label: Int
+internal val AssistantBubble.label: Int
     get() = when (this) {
         AssistantBubble.NONE -> R.string.chat_assistant_bubble_none
         AssistantBubble.SURFACE -> R.string.chat_bubble_surface
@@ -639,7 +661,7 @@ private val AssistantBubble.label: Int
     }
 
 @get:StringRes
-private val ChatBackground.label: Int
+internal val ChatBackground.label: Int
     get() = when (this) {
         ChatBackground.DEFAULT -> R.string.chat_background_default
         ChatBackground.TINTED -> R.string.chat_background_tinted
@@ -654,14 +676,14 @@ private val ChatBackground.label: Int
     }
 
 @get:StringRes
-private val UserBubbleSide.label: Int
+internal val UserBubbleSide.label: Int
     get() = when (this) {
         UserBubbleSide.END -> R.string.chat_bubble_side_end
         UserBubbleSide.START -> R.string.chat_bubble_side_start
     }
 
 @get:StringRes
-private val ChatDensity.label: Int
+internal val ChatDensity.label: Int
     get() = when (this) {
         ChatDensity.COMPACT -> R.string.chat_density_compact
         ChatDensity.COMFORTABLE -> R.string.chat_density_comfortable
@@ -669,7 +691,7 @@ private val ChatDensity.label: Int
     }
 
 @get:StringRes
-private val AvatarShape.label: Int
+internal val AvatarShape.label: Int
     get() = when (this) {
         AvatarShape.AS_IS -> R.string.chat_avatar_shape_as_is
         AvatarShape.CIRCLE -> R.string.chat_avatar_shape_circle
@@ -678,7 +700,7 @@ private val AvatarShape.label: Int
     }
 
 @get:StringRes
-private val ToolDisplay.label: Int
+internal val ToolDisplay.label: Int
     get() = when (this) {
         ToolDisplay.DETAILED -> R.string.chat_tools_detailed
         ToolDisplay.COMPACT -> R.string.chat_tools_compact
@@ -686,7 +708,7 @@ private val ToolDisplay.label: Int
     }
 
 @get:StringRes
-private val ReasoningDisplay.label: Int
+internal val ReasoningDisplay.label: Int
     get() = when (this) {
         ReasoningDisplay.COLLAPSED -> R.string.chat_reasoning_collapsed
         ReasoningDisplay.EXPANDED -> R.string.chat_reasoning_expanded
@@ -694,14 +716,14 @@ private val ReasoningDisplay.label: Int
     }
 
 @get:StringRes
-private val MessageTimeFormat.label: Int
+internal val MessageTimeFormat.label: Int
     get() = when (this) {
         MessageTimeFormat.CLOCK -> R.string.chat_time_clock
         MessageTimeFormat.DATE_AND_CLOCK -> R.string.chat_time_date_clock
     }
 
 @get:StringRes
-private val ChatColumnWidth.label: Int
+internal val ChatColumnWidth.label: Int
     get() = when (this) {
         ChatColumnWidth.FULL -> R.string.chat_column_full
         ChatColumnWidth.WIDE -> R.string.chat_column_wide

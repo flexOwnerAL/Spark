@@ -215,6 +215,7 @@ fun ChatInput(
         color = containerColor,
         contentColor = contentColor,
         border = if (composer.border) BorderStroke(1.dp, scheme.outlineVariant) else null,
+        shadowElevation = composer.clampedShadowDp.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(COMPOSER_INSET).animateContentSize()) {

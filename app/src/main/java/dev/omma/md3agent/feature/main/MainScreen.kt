@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omma.md3agent.data.files.LibraryRoot
+import dev.omma.md3agent.feature.dashboard.DashboardScreen
 import dev.omma.md3agent.feature.files.FilesScreen
 import dev.omma.md3agent.App
 import dev.omma.md3agent.feature.home.HomeScreen
@@ -66,8 +67,8 @@ fun MainScreen(
     val container = (LocalContext.current.applicationContext as App).container
     val hasProvider by remember(container) { container.settings.settings.map { it.providers.isNotEmpty() } }
         .collectAsStateWithLifecycle(initialValue = true)
-    val navLabels by remember(container) { container.settings.settings.map { it.ui.navLabels } }
-        .collectAsStateWithLifecycle(initialValue = dev.omma.md3agent.data.settings.NavLabelStyle.SELECTED)
+    val uiSettings by remember(container) { container.settings.settings.map { it.ui } }
+        .collectAsStateWithLifecycle(initialValue = dev.omma.md3agent.data.settings.InterfaceSettings())
     val pager = rememberPagerState { MainTab.entries.size }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -150,20 +151,40 @@ fun MainScreen(
                             searchRequests = searchRequests,
                         )
                         MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia, onOpenLocation = onOpenLocation)
+                        MainTab.DASHBOARD -> DashboardScreen(
+                            destinations = settingsDestinations,
+                            onNewChat = {
+                                home.expectNewChatInProject(null)
+                                if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
+                            },
+                            onOpenLibrary = { open(MainTab.FILES) },
+                            onOpenChat = { chatId -> onOpenChat(chatId) },
+                        )
                         MainTab.SETTINGS -> SettingsScreen(destinations = settingsDestinations)
                     }
                 }
                 MainNavBar(
                     selected = tab,
                     expanded = expanded,
-                    navLabels = navLabels,
+                    navLabels = uiSettings.navLabels,
+                    showNewChat = uiSettings.navShowNewChat,
+                    iconScale = uiSettings.navIconScale,
                     onSelect = { target -> if (target == tab) reselects.tryEmit(target) else open(target) },
                     onNewChat = {
                         haptics.tap()
                         home.expectNewChatInProject(null)
                         if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
                     },
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp),
+                    modifier = Modifier
+                        .align(
+                            when (uiSettings.navPosition) {
+                                dev.omma.md3agent.data.settings.NavPosition.END -> Alignment.BottomEnd
+                                dev.omma.md3agent.data.settings.NavPosition.CENTER -> Alignment.BottomCenter
+                                dev.omma.md3agent.data.settings.NavPosition.START -> Alignment.BottomStart
+                            },
+                        )
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 )
             }
         }

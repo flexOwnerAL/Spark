@@ -34,6 +34,7 @@ fun UpdatePromptDialog(offer: UpdateStatus.Available, viewModel: UpdatePromptVie
         is UpdateInstallState.Ready, is UpdateInstallState.Installing ->
             stringResource(R.string.update_install_now)
         is UpdateInstallState.NeedPermission -> stringResource(R.string.update_grant_permission)
+        is UpdateInstallState.InstallingRoot -> stringResource(R.string.update_card_installing_title)
         is UpdateInstallState.Failed -> stringResource(R.string.update_retry)
         else -> stringResource(R.string.update_prompt_install)
     }
@@ -42,7 +43,7 @@ fun UpdatePromptDialog(offer: UpdateStatus.Available, viewModel: UpdatePromptVie
             is UpdateInstallState.Ready, is UpdateInstallState.Installing -> viewModel.installDownloaded()
             is UpdateInstallState.NeedPermission -> viewModel.grantInstallPermission()
             is UpdateInstallState.Failed -> viewModel.retryUpdate()
-            is UpdateInstallState.Downloading -> Unit
+            is UpdateInstallState.Downloading, is UpdateInstallState.InstallingRoot -> Unit
             UpdateInstallState.Idle -> viewModel.startUpdate()
         }
     }
@@ -70,13 +71,17 @@ fun UpdatePromptDialog(offer: UpdateStatus.Available, viewModel: UpdatePromptVie
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                enabled = installState !is UpdateInstallState.Downloading,
+                enabled = installState !is UpdateInstallState.Downloading &&
+                    installState !is UpdateInstallState.InstallingRoot,
                 modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
             ) { Text(confirmLabel) }
         },
         dismissButton = {
             TextButton(
                 onClick = viewModel::dismiss,
+                // Mid root-install "Позже" would not stop anything; the app
+                // is about to be replaced and restarted by the install.
+                enabled = installState !is UpdateInstallState.InstallingRoot,
                 modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
             ) { Text(stringResource(R.string.update_prompt_later)) }
         },

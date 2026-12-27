@@ -33,6 +33,7 @@ import dev.omma.md3agent.feature.onboarding.pages.AbilitiesPage
 import dev.omma.md3agent.feature.onboarding.pages.AboutPage
 import dev.omma.md3agent.feature.onboarding.pages.AgentsPage
 import dev.omma.md3agent.feature.onboarding.pages.AssistantPage
+import dev.omma.md3agent.feature.onboarding.pages.ControlPage
 import dev.omma.md3agent.feature.onboarding.pages.PermissionsPage
 import dev.omma.md3agent.feature.onboarding.pages.FirstAgentPage
 import dev.omma.md3agent.feature.onboarding.pages.DonePage
@@ -183,6 +184,7 @@ private fun StepPage(step: OnboardingStep, state: OnboardingState, viewModel: On
         OnboardingStep.PERMISSIONS -> PermissionsPage(state, viewModel::refreshPermissions)
         OnboardingStep.PROVIDER -> ProviderPage(state, viewModel::connectProvider, viewModel::selectModel, onCustomProvider, onLater)
         OnboardingStep.FIRST_AGENT -> FirstAgentPage(state, viewModel::pickShape, viewModel::pickTint, viewModel::renameAgent)
+        OnboardingStep.CONTROL -> ControlPage()
     }
 }
 

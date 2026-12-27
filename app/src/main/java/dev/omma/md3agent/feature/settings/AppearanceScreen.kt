@@ -18,6 +18,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Auto_awesome
 import com.composables.icons.materialsymbols.rounded.Edit_square
+import com.composables.icons.materialsymbols.rounded.Forum
+import com.composables.icons.materialsymbols.rounded.Gradient
+import com.composables.icons.materialsymbols.rounded.Line_weight
+import com.composables.icons.materialsymbols.rounded.Menu
 import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Text_fields
 import com.composables.icons.materialsymbols.rounded.Swipe_left
@@ -29,6 +33,11 @@ import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.InterfaceSettings
 import dev.omma.md3agent.data.settings.MotionStyle
 import dev.omma.md3agent.data.settings.NavLabelStyle
+import dev.omma.md3agent.data.settings.NavPosition
+import dev.omma.md3agent.data.settings.ThemePaletteStyle
+import dev.omma.md3agent.data.settings.UiContrast
+import dev.omma.md3agent.data.settings.UiFontFamily
+import dev.omma.md3agent.data.settings.UiShapeStyle
 import dev.omma.md3agent.ui.components.DropdownOption
 import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.appear
@@ -125,6 +134,89 @@ fun AppearanceScreen(onBack: () -> Unit) {
                 }
                 card { shape ->
                     MenuCard(
+                        icon = MaterialSymbols.Rounded.Edit_square,
+                        title = stringResource(R.string.appearance_shape_style),
+                        options = listOf(
+                            DropdownOption(UiShapeStyle.ROUNDED, stringResource(R.string.chat_header_shape_rounded)),
+                            DropdownOption(UiShapeStyle.PILL, stringResource(R.string.chat_header_shape_pill)),
+                            DropdownOption(UiShapeStyle.SQUARE, stringResource(R.string.chat_header_shape_square)),
+                        ),
+                        selected = current.ui.uiShapeStyle,
+                        onSelect = { style -> viewModel.updateInterface { it.copy(uiShapeStyle = style) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    MenuCard(
+                        icon = MaterialSymbols.Rounded.Palette,
+                        title = stringResource(R.string.custom_theme_style),
+                        options = ThemePaletteStyle.entries.map { DropdownOption(it, stringResource(it.labelRes())) },
+                        selected = current.ui.paletteStyle,
+                        onSelect = { style -> viewModel.updateInterface { it.copy(paletteStyle = style) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    MenuCard(
+                        icon = MaterialSymbols.Rounded.Tune,
+                        title = stringResource(R.string.appearance_contrast),
+                        options = listOf(
+                            DropdownOption(UiContrast.STANDARD, stringResource(R.string.appearance_contrast_standard)),
+                            DropdownOption(UiContrast.HIGH, stringResource(R.string.appearance_contrast_high)),
+                            DropdownOption(UiContrast.SOFT, stringResource(R.string.appearance_contrast_soft)),
+                        ),
+                        selected = current.ui.uiContrast,
+                        onSelect = { style -> viewModel.updateInterface { it.copy(uiContrast = style) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SliderCard(
+                        icon = MaterialSymbols.Rounded.Gradient,
+                        title = stringResource(R.string.appearance_background_tint),
+                        summary = stringResource(R.string.appearance_background_tint_summary),
+                        value = current.ui.backgroundTint,
+                        range = InterfaceSettings.MIN_BACKGROUND_TINT..InterfaceSettings.MAX_BACKGROUND_TINT,
+                        steps = TINT_STEPS,
+                        valueLabel = { stringResource(R.string.appearance_percent_value, (it * PERCENT).roundToInt()) },
+                        onCommit = { value -> viewModel.updateInterface { it.copy(backgroundTint = value) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    MenuCard(
+                        icon = MaterialSymbols.Rounded.Text_fields,
+                        title = stringResource(R.string.appearance_ui_font),
+                        options = listOf(
+                            DropdownOption(UiFontFamily.DEFAULT, stringResource(R.string.chat_font_default)),
+                            DropdownOption(UiFontFamily.SANS, stringResource(R.string.chat_font_sans)),
+                            DropdownOption(UiFontFamily.SERIF, stringResource(R.string.chat_font_serif)),
+                            DropdownOption(UiFontFamily.MONOSPACE, stringResource(R.string.chat_font_monospace)),
+                            DropdownOption(UiFontFamily.CURSIVE, stringResource(R.string.chat_font_cursive)),
+                        ),
+                        selected = current.ui.uiFont,
+                        onSelect = { font -> viewModel.updateInterface { it.copy(uiFont = font) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SliderCard(
+                        icon = MaterialSymbols.Rounded.Line_weight,
+                        title = stringResource(R.string.appearance_line_height),
+                        value = current.ui.uiLineHeightScale,
+                        range = InterfaceSettings.MIN_UI_LINE_HEIGHT_SCALE..InterfaceSettings.MAX_UI_LINE_HEIGHT_SCALE,
+                        steps = LINE_HEIGHT_STEPS,
+                        valueLabel = { stringResource(R.string.appearance_percent_value, (it * PERCENT).roundToInt()) },
+                        onCommit = { value -> viewModel.updateInterface { it.copy(uiLineHeightScale = value) } },
+                        shape = shape,
+                    )
+                }
+            }
+
+            SectionHeader(stringResource(R.string.appearance_section_navigation), Modifier.appear(330))
+            CardGroup(Modifier.appear(360)) {
+                card { shape ->
+                    MenuCard(
                         icon = MaterialSymbols.Rounded.Tune,
                         title = stringResource(R.string.appearance_nav_labels),
                         options = listOf(
@@ -134,6 +226,42 @@ fun AppearanceScreen(onBack: () -> Unit) {
                         ),
                         selected = current.ui.navLabels,
                         onSelect = { style -> viewModel.updateInterface { it.copy(navLabels = style) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    MenuCard(
+                        icon = MaterialSymbols.Rounded.Menu,
+                        title = stringResource(R.string.appearance_nav_position),
+                        options = listOf(
+                            DropdownOption(NavPosition.END, stringResource(R.string.chat_bubble_side_end)),
+                            DropdownOption(NavPosition.CENTER, stringResource(R.string.chat_header_align_center)),
+                            DropdownOption(NavPosition.START, stringResource(R.string.chat_bubble_side_start)),
+                        ),
+                        selected = current.ui.navPosition,
+                        onSelect = { position -> viewModel.updateInterface { it.copy(navPosition = position) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SliderCard(
+                        icon = MaterialSymbols.Rounded.Forum,
+                        title = stringResource(R.string.appearance_nav_icon_size),
+                        value = current.ui.navIconScale,
+                        range = InterfaceSettings.MIN_NAV_ICON_SCALE..InterfaceSettings.MAX_NAV_ICON_SCALE,
+                        steps = NAV_ICON_STEPS,
+                        valueLabel = { stringResource(R.string.appearance_percent_value, (it * PERCENT).roundToInt()) },
+                        onCommit = { value -> viewModel.updateInterface { it.copy(navIconScale = value) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Edit_square,
+                        title = stringResource(R.string.appearance_nav_new_chat),
+                        summary = stringResource(R.string.appearance_nav_new_chat_summary),
+                        checked = current.ui.navShowNewChat,
+                        onCheckedChange = { value -> viewModel.updateInterface { it.copy(navShowNewChat = value) } },
                         shape = shape,
                     )
                 }
@@ -219,3 +347,6 @@ private const val PERCENT = 100
 private const val HAPTIC_STEPS = 7
 private const val CORNER_STEPS = 11
 private const val UI_TEXT_STEPS = 8
+private const val TINT_STEPS = 9
+private const val LINE_HEIGHT_STEPS = 9
+private const val NAV_ICON_STEPS = 9

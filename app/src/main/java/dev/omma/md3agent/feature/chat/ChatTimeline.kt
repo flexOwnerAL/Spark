@@ -304,7 +304,7 @@ object ChatTimeline {
 
     private fun replyEnd(rows: List<MessageEntity>, results: Map<String?, MessageEntity>, isLatest: Boolean): ReplyEnd {
         val calls = rows.flatMap { TurnAssembler.decodeToolCalls(it.toolCallsJson) }
-        val ui = calls.lastOrNull { it.name == ShowUiTool.NAME }?.let { ReplyUi.parse(it.arguments) } ?: ReplyUi(emptyList(), emptyList())
+        val ui = calls.lastOrNull { it.name == ShowUiTool.NAME }?.let { ReplyUi.parse(it.arguments) } ?: ReplyUi(emptyList())
         return ReplyEnd(
             sources = calls.flatMap { sourcesOf(it, results[it.id]) }.distinctBy { it.url }.take(MAX_SOURCES),
             ui = ui,

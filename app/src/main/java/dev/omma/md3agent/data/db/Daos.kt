@@ -27,6 +27,17 @@ data class ChatSummary(
 
 data class AttachedFiles(val role: MessageRole, val attachmentsJson: String, val createdAt: Long)
 
+/** Token totals over every non-trashed chat, for the dashboard tab. */
+data class TokenStats(
+    val prompt: Long,
+    val completion: Long,
+    val cached: Long,
+    val today: Long,
+    val replies: Long,
+) {
+    val total: Long get() = prompt + completion
+}
+
 data class MessageNode(val id: String, val parentId: String?, val createdAt: Long)
 
 data class MessageHit(
@@ -336,6 +347,21 @@ abstract class MessageDao {
 
     @Query("UPDATE messages SET status = 'CANCELLED' WHERE status = 'STREAMING'")
     abstract suspend fun markInterruptedStreams()
+
+    @Query(
+        """
+        SELECT
+            COALESCE(SUM(m.promptTokens), 0) AS prompt,
+            COALESCE(SUM(m.completionTokens), 0) AS completion,
+            COALESCE(SUM(m.cachedTokens), 0) AS cached,
+            COALESCE(SUM(CASE WHEN m.createdAt >= :since
+                THEN COALESCE(m.promptTokens, 0) + COALESCE(m.completionTokens, 0) ELSE 0 END), 0) AS today,
+            COALESCE(SUM(CASE WHEN m.role = 'ASSISTANT' AND m.content != '' THEN 1 ELSE 0 END), 0) AS replies
+        FROM messages m JOIN chats c ON c.id = m.chatId
+        WHERE c.trashedAt IS NULL
+        """,
+    )
+    abstract fun observeTokenStats(since: Long): Flow<TokenStats>
 }
 
 @Dao

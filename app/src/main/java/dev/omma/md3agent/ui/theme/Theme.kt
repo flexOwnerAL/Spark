@@ -40,18 +40,21 @@ fun AssistantTheme(content: @Composable () -> Unit) {
     val target = remember(ui, darkTheme, context) {
         val scheme = when {
             custom != null -> SeedColors.scheme(custom.seedArgb, darkTheme, custom.style, ui.amoledBlack)
-            else -> AccentColors.scheme(ui.themeAccent, darkTheme, ui.amoledBlack) ?: when {
+            else -> AccentColors.scheme(ui.themeAccent, darkTheme, ui.amoledBlack, ui.paletteStyle) ?: when {
                 DynamicColorSupport.isAvailable ->
                     if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 darkTheme -> BrandColors.dark
                 else -> BrandColors.light
             }
         }
-        if (darkTheme && ui.amoledBlack) with(SeedColors) { scheme.amoled() } else scheme
+        val base = if (darkTheme && ui.amoledBlack) with(SeedColors) { scheme.amoled() } else scheme
+        base.withAppearanceAdjustments(ui.uiContrast, ui.backgroundTint, darkTheme)
     }
     val scheme = target.animated()
-    val shapes = remember(ui.cornerScale) { assistantShapes(ui.cornerScale) }
-    val typography = remember(ui.uiTextScale) { assistantTypography(ui.uiTextScale) }
+    val shapes = remember(ui.cornerScale, ui.uiShapeStyle) { assistantShapes(ui.cornerScale, ui.uiShapeStyle) }
+    val typography = remember(ui.uiTextScale, ui.uiLineHeightScale, ui.uiFont) {
+        assistantTypography(ui.uiTextScale, ui.uiLineHeightScale, ui.uiFont)
+    }
     MaterialExpressiveTheme(
         colorScheme = scheme,
         motionScheme = when (ui.motionStyle) {

@@ -73,6 +73,7 @@ data class SettingsDestinations(
     val ipRotation: () -> Unit,
     val tools: () -> Unit,
     val reminders: () -> Unit,
+    val scheduled: () -> Unit = {},
     val voice: () -> Unit,
     val access: () -> Unit,
     val notifications: () -> Unit,

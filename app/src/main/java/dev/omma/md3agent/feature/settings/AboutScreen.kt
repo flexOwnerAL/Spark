@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
@@ -45,12 +44,11 @@ import com.composables.icons.materialsymbols.rounded.Face
 import com.composables.icons.materialsymbols.rounded.Gavel
 import com.composables.icons.materialsymbols.rounded.Open_in_new
 import com.composables.icons.materialsymbols.rounded.Package_2
-import com.composables.icons.materialsymbols.rounded.System_update
 import dev.omma.md3agent.BuildConfig
 import dev.omma.md3agent.R
-import dev.omma.md3agent.data.updates.UpdateInstallState
 import dev.omma.md3agent.data.updates.UpdateStatus
-import dev.omma.md3agent.feature.updates.UpdateInstallControls
+import dev.omma.md3agent.feature.updates.UpdateCard
+import dev.omma.md3agent.feature.updates.UpdateCheckState
 import dev.omma.md3agent.ui.components.SettingsScaffold
 import dev.omma.md3agent.ui.components.ShapeBadge
 import dev.omma.md3agent.ui.components.appViewModel
@@ -71,7 +69,9 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
         AboutLink(MaterialSymbols.Rounded.Gavel, R.string.about_license, R.string.about_license_summary, "$SPARK_REPOSITORY_URL/blob/main/LICENSE"),
         AboutLink(MaterialSymbols.Rounded.Package_2, R.string.about_third_party, R.string.about_third_party_summary, "$SPARK_REPOSITORY_URL/blob/main/THIRD_PARTY.md"),
     )
-    val total = links.size + 2
+    // Author row + link rows form the segmented group; the update card is
+    // its own expressive surface above it, outside the group shapes.
+    val total = links.size + 1
 
     SettingsScaffold(stringResource(R.string.settings_about), onBack) { padding ->
         Column(
@@ -79,6 +79,22 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
             AppIdentity(onSecret, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp))
+            // Hot update: its own expressive card (check / available /
+            // downloading / installing / error), above the segmented group.
+            // With root on the device the install itself is silent; the
+            // controller falls back to the system installer on its own.
+            UpdateCard(
+                currentVersion = BuildConfig.VERSION_NAME,
+                check = check.toCardState(),
+                installState = installState,
+                onCheck = viewModel::checkForUpdates,
+                onUpdate = { available?.let(viewModel::startUpdate) },
+                onCancelDownload = viewModel::cancelDownload,
+                onInstall = viewModel::installDownloaded,
+                onGrantPermission = viewModel::grantInstallPermission,
+                onRetry = viewModel::retryUpdate,
+                modifier = Modifier.padding(bottom = 14.dp),
+            )
             SegmentedListItem(
                 onClick = {},
                 shapes = ListItemDefaults.segmentedShapes(0, total),
@@ -88,48 +104,10 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
             ) {
                 Text(stringResource(R.string.about_author), style = MaterialTheme.typography.titleMediumEmphasized)
             }
-            SegmentedListItem(
-                onClick = {
-                    // With a newer release known, the tap is the hot update itself:
-                    // download the APK here and hand it to the system installer.
-                    if (available != null) viewModel.startUpdate(available) else viewModel.checkForUpdates()
-                },
-                shapes = ListItemDefaults.segmentedShapes(1, total),
-                colors = groupedListColors(),
-                leadingContent = { ShapeBadge(MaterialSymbols.Rounded.System_update) },
-                supportingContent = {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(updateSummary(check))
-                        if (installState !is UpdateInstallState.Idle) {
-                            UpdateInstallControls(
-                                state = installState,
-                                onCancelDownload = viewModel::cancelDownload,
-                                onInstall = viewModel::installDownloaded,
-                                onGrantPermission = viewModel::grantInstallPermission,
-                                onRetry = viewModel::retryUpdate,
-                            )
-                        }
-                    }
-                },
-                trailingContent = if (check == UpdateCheck.Running) {
-                    { LoadingIndicator(Modifier.size(32.dp)) }
-                } else {
-                    null
-                },
-            ) {
-                Text(
-                    if (available != null) {
-                        stringResource(R.string.about_update_download, available.version)
-                    } else {
-                        stringResource(R.string.about_check_updates)
-                    },
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                )
-            }
             links.forEachIndexed { index, link ->
                 SegmentedListItem(
                     onClick = { context.openUrl(link.url) },
-                    shapes = ListItemDefaults.segmentedShapes(index + 2, total),
+                    shapes = ListItemDefaults.segmentedShapes(index + 1, total),
                     colors = groupedListColors(),
                     leadingContent = { ShapeBadge(link.icon) },
                     supportingContent = { Text(stringResource(link.summary)) },
@@ -168,15 +146,14 @@ private fun AppIdentity(onSecret: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun updateSummary(check: UpdateCheck): String = when (check) {
-    UpdateCheck.Idle -> stringResource(R.string.about_update_idle)
-    UpdateCheck.Running -> stringResource(R.string.about_update_running)
-    is UpdateCheck.Done -> when (val status = check.status) {
-        is UpdateStatus.UpToDate -> stringResource(R.string.about_update_latest, status.latest)
-        is UpdateStatus.Available -> stringResource(R.string.about_update_available, status.version)
-        UpdateStatus.NotPublished -> stringResource(R.string.about_update_not_published)
-        is UpdateStatus.Unreachable -> stringResource(R.string.about_update_unreachable, status.reason)
+private fun UpdateCheck.toCardState(): UpdateCheckState = when (this) {
+    UpdateCheck.Idle -> UpdateCheckState.Idle
+    UpdateCheck.Running -> UpdateCheckState.Running
+    is UpdateCheck.Done -> when (val status = status) {
+        is UpdateStatus.UpToDate -> UpdateCheckState.UpToDate(status.latest)
+        is UpdateStatus.Available -> UpdateCheckState.Available(status.version, status.apkSizeBytes)
+        UpdateStatus.NotPublished -> UpdateCheckState.NotPublished
+        is UpdateStatus.Unreachable -> UpdateCheckState.Unreachable(status.reason)
     }
 }
 

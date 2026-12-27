@@ -16,7 +16,7 @@ class OnboardingFlowTest {
         assertEquals(
             listOf(
                 OnboardingStep.WELCOME, OnboardingStep.LANGUAGE, OnboardingStep.THEME, OnboardingStep.ABOUT, OnboardingStep.GOALS, OnboardingStep.EXPERIENCE, OnboardingStep.PLACES,
-                OnboardingStep.MODE, OnboardingStep.PROVIDER, OnboardingStep.DONE,
+                OnboardingStep.MODE, OnboardingStep.PROVIDER, OnboardingStep.CONTROL, OnboardingStep.DONE,
             ),
             steps,
         )

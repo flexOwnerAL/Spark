@@ -52,7 +52,6 @@ class ToolsParsingTest {
                 {"label":"Скопировать","action":"copy","value":"42"}]}""",
         )
 
-        assertEquals(listOf("Да", "Нет"), ui.suggestions)
         assertEquals(listOf("Сайт", "Скопировать"), ui.buttons.map { it.label })
     }
 

@@ -30,7 +30,7 @@ object PluginFiles {
         if (name.isEmpty() || '.' !in name) return
         if (!isPluginFileName(name)) {
             throw PluginException(
-                "«$name» — не плагин: нужен файл .plugin (старые .sparkplugin тоже подходят)",
+                "«$name» — не плагин: нужен файл .plugin",
             )
         }
     }

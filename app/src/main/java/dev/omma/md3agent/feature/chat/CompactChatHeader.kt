@@ -31,8 +31,9 @@ internal fun compactHeaderHeight(): Dp =
         headerBaseHeight(ChatHeaderStyle.COMPACT, HeaderSize.MEDIUM)
 
 /**
- * The original compact header: back circle, centred title with a model /
- * agent / project / context subtitle, avatar menu on the right. Every part
+ * The original compact header: back circle, title + model on one line at
+ * the left edge (centred only when CENTER alignment is chosen), agent /
+ * project / context subtitle below, avatar menu on the right. Every part
  * follows [ChatUiState.headerOptions].
  */
 @Composable
@@ -63,16 +64,12 @@ internal fun CompactChatHeader(
                 // Avatar scale/offset lives in HeaderMenuButton itself.
                 HeaderPart.BACK -> HeaderBackButton(state, onBack, reserveSpace = centered)
                 HeaderPart.MENU -> HeaderMenuButton(state, actions, reserveSpace = centered)
-                HeaderPart.TITLE -> if (!state.isStarted) {
-                    NewChatTitleRow(title, state, actions)
-                } else {
-                    Column(
-                        Modifier.weight(1f).titleOffset(state),
-                        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-                    ) {
-                        HeaderTitleText(title, state, actions, centered = centered)
-                        HeaderSubtitleLine(state, actions)
-                    }
+                HeaderPart.TITLE -> Column(
+                    Modifier.weight(1f).titleOffset(state),
+                    horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                ) {
+                    HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
+                    if (state.isStarted) HeaderSubtitleLine(state, actions, includeModel = false)
                 }
             }
         }

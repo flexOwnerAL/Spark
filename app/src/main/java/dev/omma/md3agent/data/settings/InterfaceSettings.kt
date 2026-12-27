@@ -26,6 +26,24 @@ data class InterfaceSettings(
     val motionStyle: MotionStyle = MotionStyle.EXPRESSIVE,
     /** Bottom navigation labels: selected tab only (stock), always, or never. */
     val navLabels: NavLabelStyle = NavLabelStyle.SELECTED,
+    /** App-wide font family; DEFAULT is the bundled Google Sans. */
+    val uiFont: UiFontFamily = UiFontFamily.DEFAULT,
+    /** Multiplier for every line height in the app, on top of [uiTextScale]. */
+    val uiLineHeightScale: Float = 1f,
+    /** Overall corner character, multiplied by [cornerScale] where it applies. */
+    val uiShapeStyle: UiShapeStyle = UiShapeStyle.ROUNDED,
+    /** How colourful accent-preset palettes are (custom themes carry their own). */
+    val paletteStyle: ThemePaletteStyle = ThemePaletteStyle.TONAL_SPOT,
+    /** Text/outline contrast against the surfaces. */
+    val uiContrast: UiContrast = UiContrast.STANDARD,
+    /** How strongly surfaces are tinted toward the accent container, 0..1. */
+    val backgroundTint: Float = 0f,
+    /** Which bottom corner the floating navigation sits in. */
+    val navPosition: NavPosition = NavPosition.END,
+    /** The round new-chat button attached to the navigation. */
+    val navShowNewChat: Boolean = true,
+    /** Navigation icon size multiplier. */
+    val navIconScale: Float = 1f,
 ) {
     val activeCustomTheme: CustomTheme?
         get() = customThemes.firstOrNull { it.id == activeCustomThemeId }
@@ -66,6 +84,12 @@ data class InterfaceSettings(
         const val MAX_CORNER_SCALE = 1.6f
         const val MIN_UI_TEXT_SCALE = 0.85f
         const val MAX_UI_TEXT_SCALE = 1.3f
+        const val MIN_UI_LINE_HEIGHT_SCALE = 0.9f
+        const val MAX_UI_LINE_HEIGHT_SCALE = 1.4f
+        const val MIN_BACKGROUND_TINT = 0f
+        const val MAX_BACKGROUND_TINT = 1f
+        const val MIN_NAV_ICON_SCALE = 0.8f
+        const val MAX_NAV_ICON_SCALE = 1.3f
     }
 }
 
@@ -102,3 +126,15 @@ enum class ThemeAccent {
 
 @Serializable
 enum class NavLabelStyle { SELECTED, ALWAYS, NEVER }
+
+@Serializable
+enum class UiFontFamily { DEFAULT, SANS, SERIF, MONOSPACE, CURSIVE }
+
+@Serializable
+enum class UiShapeStyle { ROUNDED, PILL, SQUARE }
+
+@Serializable
+enum class UiContrast { STANDARD, HIGH, SOFT }
+
+@Serializable
+enum class NavPosition { END, CENTER, START }

@@ -150,7 +150,7 @@ fun PluginsSettingsScreen(onBack: () -> Unit) {
                 }
             }
             SectionCaption(stringResource(R.string.plugins_format_hint))
-            SectionCaption("Формат файла: .plugin (старые .sparkplugin тоже устанавливаются)")
+            SectionCaption("Формат файла: .plugin")
         }
     }
 

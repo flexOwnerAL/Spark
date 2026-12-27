@@ -20,7 +20,7 @@ class InChatSearchTest {
         startedAt = 0,
         finishedAt = 1,
         usage = null,
-        end = ReplyEnd(emptyList(), dev.omma.md3agent.tools.ReplyUi(emptyList(), emptyList()), text, isLatest = false),
+        end = ReplyEnd(emptyList(), dev.omma.md3agent.tools.ReplyUi(emptyList()), text, isLatest = false),
         anchor = MessageEntity(id, "chat", MessageRole.ASSISTANT, text, null, MessageStatus.COMPLETE, null, 0, null, null, null),
     )
 

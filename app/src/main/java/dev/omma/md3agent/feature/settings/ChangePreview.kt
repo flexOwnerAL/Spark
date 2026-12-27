@@ -82,6 +82,7 @@ import dev.omma.md3agent.ui.theme.DynamicColorSupport
 import dev.omma.md3agent.ui.theme.SeedColors
 import dev.omma.md3agent.ui.theme.assistantShapes
 import dev.omma.md3agent.ui.theme.assistantTypography
+import dev.omma.md3agent.ui.theme.withAppearanceAdjustments
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import kotlinx.coroutines.delay
@@ -106,16 +107,16 @@ internal fun AppearanceChangePreview(ui: InterfaceSettings, chat: ChatSettings, 
         before = {
             MiniChat(
                 chat, schemeFor(before), state.changes, Modifier.fillMaxWidth(),
-                shapes = assistantShapes(before.cornerScale),
-                typography = assistantTypography(before.uiTextScale),
+                shapes = assistantShapes(before.cornerScale, before.uiShapeStyle),
+                typography = assistantTypography(before.uiTextScale, before.uiLineHeightScale, before.uiFont),
             )
         },
         after = {
             val afterUi = state.after ?: ui
             MiniChat(
                 chat, schemeFor(afterUi), state.changes, Modifier.fillMaxWidth(),
-                shapes = assistantShapes(afterUi.cornerScale),
-                typography = assistantTypography(afterUi.uiTextScale),
+                shapes = assistantShapes(afterUi.cornerScale, afterUi.uiShapeStyle),
+                typography = assistantTypography(afterUi.uiTextScale, afterUi.uiLineHeightScale, afterUi.uiFont),
             )
         },
     )
@@ -157,14 +158,15 @@ private fun schemeFor(ui: InterfaceSettings): ColorScheme {
         val custom = ui.activeCustomTheme
         val scheme = when {
             custom != null -> SeedColors.scheme(custom.seedArgb, dark, custom.style, ui.amoledBlack)
-            else -> AccentColors.scheme(ui.themeAccent, dark, ui.amoledBlack) ?: when {
+            else -> AccentColors.scheme(ui.themeAccent, dark, ui.amoledBlack, ui.paletteStyle) ?: when {
                 DynamicColorSupport.isAvailable ->
                     if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 dark -> BrandColors.dark
                 else -> BrandColors.light
             }
         }
-        if (dark && ui.amoledBlack) with(SeedColors) { scheme.amoled() } else scheme
+        val base = if (dark && ui.amoledBlack) with(SeedColors) { scheme.amoled() } else scheme
+        base.withAppearanceAdjustments(ui.uiContrast, ui.backgroundTint, dark)
     }
 }
 
@@ -385,7 +387,7 @@ private fun MiniChat(
                                     startedAt = now - PREVIEW_REPLY_MS,
                                     finishedAt = now,
                                     usage = null,
-                                    end = ReplyEnd(emptyList(), ReplyUi(emptyList(), emptyList()), replyText, isLatest = false),
+                                    end = ReplyEnd(emptyList(), ReplyUi(emptyList()), replyText, isLatest = false),
                                     anchor = MessageEntity(
                                         id = "change-preview-reply",
                                         chatId = "change-preview",
@@ -482,6 +484,35 @@ private fun describeInterfaceChange(before: InterfaceSettings, after: InterfaceS
     if (before.navLabels != after.navLabels) {
         labels += stringResource(R.string.appearance_nav_labels)
     }
+    if (before.uiShapeStyle != after.uiShapeStyle) {
+        labels += stringResource(R.string.appearance_shape_style)
+    }
+    if (before.paletteStyle != after.paletteStyle) {
+        labels += stringResource(R.string.custom_theme_style)
+    }
+    if (before.uiContrast != after.uiContrast) {
+        labels += stringResource(R.string.appearance_contrast)
+    }
+    if (before.backgroundTint != after.backgroundTint) {
+        labels += "${stringResource(R.string.appearance_background_tint)}: " +
+            "${(before.backgroundTint * 100).roundToInt()}% → ${(after.backgroundTint * 100).roundToInt()}%"
+    }
+    if (before.uiFont != after.uiFont) {
+        labels += stringResource(R.string.appearance_ui_font)
+    }
+    if (before.uiLineHeightScale != after.uiLineHeightScale) {
+        labels += "${stringResource(R.string.appearance_line_height)}: " +
+            "${(before.uiLineHeightScale * 100).roundToInt()}% → ${(after.uiLineHeightScale * 100).roundToInt()}%"
+    }
+    if (before.navPosition != after.navPosition) {
+        labels += stringResource(R.string.appearance_nav_position)
+    }
+    if (before.navShowNewChat != after.navShowNewChat) {
+        labels += stringResource(R.string.appearance_nav_new_chat)
+    }
+    if (before.navIconScale != after.navIconScale) {
+        labels += stringResource(R.string.appearance_nav_icon_size)
+    }
     if (before.swipeRight != after.swipeRight || before.swipeLeft != after.swipeLeft) {
         labels += stringResource(R.string.change_swipe)
     }
@@ -521,6 +552,11 @@ private fun describeChatChange(before: ChatSettings, after: ChatSettings): List<
         "${stringResource(R.string.chat_appearance_bubble_radius)}: ${b.bubbleRadiusDp} → ${a.bubbleRadiusDp} dp",
     )
     add(b.bubbleTail != a.bubbleTail, stringResource(R.string.chat_appearance_bubble_tail))
+    add(b.bubbleBorder != a.bubbleBorder, stringResource(R.string.chat_appearance_bubble_border))
+    add(
+        b.bubbleShadowDp != a.bubbleShadowDp,
+        "${stringResource(R.string.chat_appearance_bubble_shadow)}: ${b.bubbleShadowDp} → ${a.bubbleShadowDp} dp",
+    )
     add(b.userBubble != a.userBubble || b.userBubbleArgb != a.userBubbleArgb, stringResource(R.string.chat_appearance_user_bubble))
     add(
         b.assistantBubble != a.assistantBubble || b.assistantBubbleArgb != a.assistantBubbleArgb,

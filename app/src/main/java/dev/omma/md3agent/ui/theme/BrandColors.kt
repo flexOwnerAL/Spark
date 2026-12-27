@@ -6,10 +6,12 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.materialkolor.hct.Hct
 import dev.omma.md3agent.data.settings.ThemeAccent
 import dev.omma.md3agent.data.settings.ThemePaletteStyle
+import dev.omma.md3agent.data.settings.UiContrast
 
 object DynamicColorSupport {
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
@@ -194,13 +196,76 @@ object SeedColors {
     private const val OPAQUE_ALPHA = 0xFF000000L
 }
 
+/**
+ * The «Внешний вид» contrast + background-tint adjustments on top of any
+ * scheme (accent, custom, dynamic or brand). Defaults (STANDARD, tint 0)
+ * return the scheme untouched, so the stock look is unchanged.
+ */
+fun ColorScheme.withAppearanceAdjustments(
+    contrast: UiContrast,
+    backgroundTint: Float,
+    dark: Boolean,
+): ColorScheme {
+    var scheme = this
+    val tint = backgroundTint.coerceIn(0f, 1f)
+    if (tint > 0f) {
+        val target = scheme.primaryContainer
+        fun tinted(color: Color, strength: Float) = lerp(color, target, tint * strength)
+        scheme = scheme.copy(
+            background = tinted(scheme.background, TINT_BACKGROUND),
+            surface = tinted(scheme.surface, TINT_BACKGROUND),
+            surfaceDim = tinted(scheme.surfaceDim, TINT_BACKGROUND),
+            surfaceBright = tinted(scheme.surfaceBright, TINT_CONTAINER),
+            surfaceContainerLowest = tinted(scheme.surfaceContainerLowest, TINT_BACKGROUND),
+            surfaceContainerLow = tinted(scheme.surfaceContainerLow, TINT_CONTAINER),
+            surfaceContainer = tinted(scheme.surfaceContainer, TINT_CONTAINER),
+            surfaceContainerHigh = tinted(scheme.surfaceContainerHigh, TINT_CONTAINER),
+            surfaceContainerHighest = tinted(scheme.surfaceContainerHighest, TINT_CONTAINER),
+            surfaceVariant = tinted(scheme.surfaceVariant, TINT_CONTAINER),
+        )
+    }
+    scheme = when (contrast) {
+        UiContrast.STANDARD -> scheme
+        UiContrast.HIGH -> scheme.copy(
+            onSurface = if (dark) Color.White else Color.Black,
+            onBackground = if (dark) Color.White else Color.Black,
+            onSurfaceVariant = lerp(scheme.onSurfaceVariant, scheme.onSurface, HIGH_VARIANT_SHIFT),
+            outline = scheme.onSurfaceVariant,
+            outlineVariant = lerp(scheme.outlineVariant, scheme.outline, HIGH_VARIANT_SHIFT),
+        )
+        UiContrast.SOFT -> scheme.copy(
+            onSurface = lerp(scheme.onSurface, scheme.surface, SOFT_TEXT_SHIFT),
+            onBackground = lerp(scheme.onBackground, scheme.background, SOFT_TEXT_SHIFT),
+            onSurfaceVariant = lerp(scheme.onSurfaceVariant, scheme.surface, SOFT_TEXT_SHIFT),
+            outline = lerp(scheme.outline, scheme.surface, SOFT_OUTLINE_SHIFT),
+            outlineVariant = lerp(scheme.outlineVariant, scheme.surface, SOFT_OUTLINE_SHIFT),
+        )
+    }
+    return scheme
+}
+
+private const val TINT_BACKGROUND = 0.45f
+private const val TINT_CONTAINER = 0.3f
+private const val HIGH_VARIANT_SHIFT = 0.55f
+private const val SOFT_TEXT_SHIFT = 0.28f
+private const val SOFT_OUTLINE_SHIFT = 0.45f
+
 /** Accent presets: one seed colour each, the scheme is derived by [SeedColors]. */
 object AccentColors {
-    fun scheme(accent: ThemeAccent, dark: Boolean, amoledBlack: Boolean = false): ColorScheme? {
+    fun scheme(
+        accent: ThemeAccent,
+        dark: Boolean,
+        amoledBlack: Boolean = false,
+        style: ThemePaletteStyle = ThemePaletteStyle.TONAL_SPOT,
+    ): ColorScheme? {
+        // Spark stays monochrome by design; the palette style colours the
+        // accent presets (and custom themes carry a style of their own).
         if (accent == ThemeAccent.SPARK) return SeedColors.scheme(Color.White, dark, ThemePaletteStyle.MONOCHROME, amoledBlack)
         if (accent == ThemeAccent.DYNAMIC) return null
-        if (accent == ThemeAccent.BLUE && !amoledBlack) return if (dark) BrandColors.dark else BrandColors.light
-        return SeedColors.scheme(seed(accent), dark, amoledBlack = amoledBlack)
+        if (accent == ThemeAccent.BLUE && !amoledBlack && style == ThemePaletteStyle.TONAL_SPOT) {
+            return if (dark) BrandColors.dark else BrandColors.light
+        }
+        return SeedColors.scheme(seed(accent), dark, style, amoledBlack)
     }
 
     fun seed(accent: ThemeAccent): Color = when (accent) {

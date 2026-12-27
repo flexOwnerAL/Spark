@@ -65,6 +65,7 @@ import com.composables.icons.materialsymbols.rounded.Graphic_eq
 import com.composables.icons.materialsymbols.rounded.Image
 import com.composables.icons.materialsymbols.rounded.Info
 import com.composables.icons.materialsymbols.rounded.Library_books
+import com.composables.icons.materialsymbols.rounded.Open_in_new
 import com.composables.icons.materialsymbols.rounded.Psychology
 import com.composables.icons.materialsymbols.rounded.Push_pin
 import com.composables.icons.materialsymbols.rounded.Refresh
@@ -169,19 +170,28 @@ fun JailbreaksScreen(onBack: () -> Unit, onEditPreset: (String?) -> Unit) {
             }
             item(key = "credit") {
                 val uriHandler = LocalUriHandler.current
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
-                ) {
-                    Text(
-                        stringResource(R.string.jailbreaks_credit),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { uriHandler.openUri("https://github.com/omEZZka/MD3-Agent") }) {
-                        Text("omEZZka/MD3-Agent", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+                // Full-width card: credit text wraps over the whole width and
+                // the link sits on its own line below it, so it can never be
+                // squeezed into a narrow column and broken up letter by letter.
+                // The whole card opens the fork.
+                SettingCard(
+                    icon = MaterialSymbols.Rounded.Info,
+                    title = stringResource(R.string.jailbreaks_credit),
+                    summary = "omEZZka/MD3-Agent",
+                    summaryMaxLines = 1,
+                    summaryColor = MaterialTheme.colorScheme.primary,
+                    centerBadge = true,
+                    modifier = Modifier.padding(top = 8.dp).animateItem(fadeInSpec = ItemFadeSpec),
+                    onClick = { uriHandler.openUri("https://github.com/omEZZka/MD3-Agent") },
+                    trailing = {
+                        Icon(
+                            MaterialSymbols.Rounded.Open_in_new,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                )
             }
             item(key = "search") {
                 SearchField(

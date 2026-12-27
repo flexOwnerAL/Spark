@@ -14,27 +14,27 @@ enum class ButtonAction(val wireName: String) { OPEN_URL("open_url"), COPY("copy
 
 data class ReplyButton(val label: String, val action: ButtonAction, val value: String)
 
-data class ReplyUi(val suggestions: List<String>, val buttons: List<ReplyButton>) {
-    val isEmpty: Boolean get() = suggestions.isEmpty() && buttons.isEmpty()
+/**
+ * Action buttons under a reply. Follow-up suggestion chips were removed
+ * entirely: old stored show_ui calls may still carry a "suggestions"
+ * argument, and parse simply ignores it, so they never render again.
+ */
+data class ReplyUi(val buttons: List<ReplyButton>) {
+    val isEmpty: Boolean get() = buttons.isEmpty()
 
     companion object {
-        private const val MAX_SUGGESTIONS = 4
         private const val MAX_BUTTONS = 4
         private const val MAX_LABEL_CHARS = 60
         private val json = Json { ignoreUnknownKeys = true }
 
         fun parse(arguments: JsonObject): ReplyUi = ReplyUi(
-            suggestions = arguments.optionalArray("suggestions")
-                .mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.takeIf(String::isNotEmpty)?.take(MAX_LABEL_CHARS) }
-                .distinct()
-                .take(MAX_SUGGESTIONS),
             buttons = arguments.optionalArray("buttons")
                 .mapNotNull { element -> (element as? JsonObject)?.let(::parseButton) }
                 .take(MAX_BUTTONS),
         )
 
         fun parse(rawArguments: String): ReplyUi =
-            runCatching { parse(json.parseToJsonElement(rawArguments).jsonObject) }.getOrDefault(ReplyUi(emptyList(), emptyList()))
+            runCatching { parse(json.parseToJsonElement(rawArguments).jsonObject) }.getOrDefault(ReplyUi(emptyList()))
 
         private fun parseButton(button: JsonObject): ReplyButton? {
             val label = button.optionalString("label")?.take(MAX_LABEL_CHARS) ?: return null
@@ -51,15 +51,10 @@ class ShowUiTool : Tool {
 
     override val spec = ToolSpec(
         name = NAME,
-        description = "Shows the user quick reply options (chips) and/or buttons below your answer. " +
-            "Call it at the very end, after the answer text, when there are obvious next steps. " +
-            "Tapping a chip sends its text as the user's message.",
+        description = "Shows action buttons below your answer (open a link, copy text, or send a message). " +
+            "Call it at the very end, after the answer text, only when a button is genuinely useful. " +
+            "Do not suggest follow-up questions or quick replies.",
         parameters = objectSchema(required = emptyList()) {
-            putJsonObject("suggestions") {
-                put("type", "array")
-                put("description", "Up to 4 short replies written as the user")
-                putJsonObject("items") { put("type", "string") }
-            }
             putJsonObject("buttons") {
                 put("type", "array")
                 put("description", "Up to 4 action buttons")
@@ -82,7 +77,7 @@ class ShowUiTool : Tool {
 
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
         val ui = ReplyUi.parse(arguments)
-        return if (ui.isEmpty) ToolOutcome.error("Nothing to show: no valid suggestions or buttons") else ToolOutcome("Shown to the user")
+        return if (ui.isEmpty) ToolOutcome.error("Nothing to show: no valid buttons") else ToolOutcome("Shown to the user")
     }
 
     companion object {

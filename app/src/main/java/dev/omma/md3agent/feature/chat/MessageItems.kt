@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +112,8 @@ fun UserMessage(
                         shape = appearance.userBubbleShape(),
                         color = bubbleColor,
                         contentColor = bubbleContent,
+                        border = appearance.bubbleBorderStroke(),
+                        shadowElevation = appearance.bubbleShadow(),
                         modifier = Modifier.widthIn(
                             max = appearance.userBubbleMaxWidthDp.coerceIn(
                                 ChatAppearance.MIN_USER_BUBBLE_MAX_WIDTH_DP,
@@ -293,6 +296,8 @@ private fun AssistantText(
             shape = appearance.assistantBubbleShape(),
             color = bubble.first,
             contentColor = bubble.second,
+            border = appearance.bubbleBorderStroke(),
+            shadowElevation = appearance.bubbleShadow(),
             modifier = Modifier.fillMaxWidth().then(gesture),
         ) {
             SelectionContainer {
@@ -310,6 +315,14 @@ private fun AssistantText(
         }
     }
 }
+
+/** Bubble outline from the chat settings; null keeps the flat original look. */
+@Composable
+private fun ChatAppearance.bubbleBorderStroke(): BorderStroke? =
+    if (bubbleBorder) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+
+private fun ChatAppearance.bubbleShadow() =
+    bubbleShadowDp.coerceIn(ChatAppearance.MIN_BUBBLE_SHADOW_DP, ChatAppearance.MAX_BUBBLE_SHADOW_DP).dp
 
 private fun ChatAppearance.expandEnter(horizontal: Boolean = false): EnterTransition {
     if (!animations) return EnterTransition.None
@@ -331,7 +344,6 @@ private const val ACTIONS_ANIM_MS = 240
 private fun ReplyExtras(end: ReplyEnd, onSend: (String) -> Unit) {
     if (end.sources.isNotEmpty()) SourcePills(end.sources)
     if (end.ui.buttons.isNotEmpty()) ReplyButtons(end.ui.buttons, onSend)
-    if (end.isLatest && end.ui.suggestions.isNotEmpty()) SuggestionChips(end.ui.suggestions, onSend)
 }
 
 @Composable

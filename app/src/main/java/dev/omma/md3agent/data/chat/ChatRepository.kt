@@ -15,6 +15,7 @@ import dev.omma.md3agent.data.db.MessageStatus
 import dev.omma.md3agent.data.db.ProjectDao
 import dev.omma.md3agent.data.db.ProjectEntity
 import dev.omma.md3agent.data.db.ProjectFileEntity
+import dev.omma.md3agent.data.db.TokenStats
 import dev.omma.md3agent.data.db.TitleSource
 import dev.omma.md3agent.data.settings.ModelSelection
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +51,9 @@ class ChatRepository(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     fun observeSummaries(): Flow<List<ChatSummary>> = chatDao.observeSummaries()
+
+    /** Token/reply totals since [since] (start of today) plus all-time, for the dashboard. */
+    fun observeTokenStats(since: Long): Flow<TokenStats> = messageDao.observeTokenStats(since)
 
     fun observeFolders(): Flow<List<FolderEntity>> = folderDao.observeAll()
 

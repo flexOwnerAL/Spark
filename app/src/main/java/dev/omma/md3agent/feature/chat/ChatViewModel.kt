@@ -99,7 +99,7 @@ data class ChatUiState(
     /**
      * False only for the placeholder state shown before the first settings
      * emission. That placeholder carries the factory defaults (centred
-     * header, avatars on), so rendering it would flash a centred header and
+     * header, avatars on), so rendering it would flash a default header and
      * an avatar the user may have turned off. The chat screen holds the
      * header / empty-state avatar / message list back until this is true;
      * every real emission goes through withChatSettings, which sets it.

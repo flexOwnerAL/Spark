@@ -260,8 +260,8 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                 val headerClearance = chatHeaderClearance(state)
                 val topBar: @Composable (Modifier) -> Unit = { barModifier ->
                     // Until settings load the state is factory defaults
-                    // (centred title, avatar on): rendering it flashes a
-                    // centred header + avatar over the user's own setup.
+                    // (default alignment, avatar on): rendering it flashes
+                    // a default header + avatar over the user's own setup.
                     if (state.isSettingsLoaded) ChatTopBar(
                         title = state.title.asString(),
                         state = state,

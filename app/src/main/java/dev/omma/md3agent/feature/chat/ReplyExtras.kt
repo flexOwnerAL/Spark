@@ -16,7 +16,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,15 +68,6 @@ private fun Favicon(host: String) {
         fallback = fallback,
         modifier = Modifier.size(AssistChipDefaults.IconSize).clip(CircleShape),
     )
-}
-
-@Composable
-fun SuggestionChips(suggestions: List<String>, onSend: (String) -> Unit, modifier: Modifier = Modifier) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = modifier) {
-        suggestions.forEach { suggestion ->
-            SuggestionChip(onClick = { onSend(suggestion) }, label = { Text(suggestion) }, shape = CircleShape, modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f))
-        }
-    }
 }
 
 @Composable

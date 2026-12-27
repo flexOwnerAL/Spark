@@ -99,7 +99,8 @@ data class ChatHeaderOptions(
     val size: HeaderSize = HeaderSize.MEDIUM,
     /** Corner shape of the floating header. */
     val shape: HeaderShape = HeaderShape.ROUNDED,
-    val titleAlignment: HeaderTitleAlignment = HeaderTitleAlignment.CENTER,
+    /** Title + model sit at the left edge by default; CENTER only when chosen. */
+    val titleAlignment: HeaderTitleAlignment = HeaderTitleAlignment.START,
     /** Header background opacity, [MIN_OPACITY]..[MAX_OPACITY]. */
     val opacity: Float = 1f,
     /**
@@ -226,6 +227,10 @@ data class ChatAppearance(
     val userBubbleMaxWidthDp: Int = DEFAULT_USER_BUBBLE_MAX_WIDTH_DP,
     /** Message-gap multiplier on top of [density], [MIN_MESSAGE_GAP_SCALE]..[MAX_MESSAGE_GAP_SCALE]. */
     val messageGapScale: Float = 1f,
+    /** Outline around the user bubble (and the reply bubble when one is shown). */
+    val bubbleBorder: Boolean = false,
+    /** Bubble shadow elevation in dp, 0 = flat (the original look). */
+    val bubbleShadowDp: Int = 0,
 ) {
     companion object {
         const val MIN_TEXT_SCALE = 0.8f
@@ -245,6 +250,8 @@ data class ChatAppearance(
         const val DEFAULT_USER_BUBBLE_MAX_WIDTH_DP = 320
         const val MIN_MESSAGE_GAP_SCALE = 0.5f
         const val MAX_MESSAGE_GAP_SCALE = 2f
+        const val MIN_BUBBLE_SHADOW_DP = 0
+        const val MAX_BUBBLE_SHADOW_DP = 12
     }
 }
 
@@ -329,7 +336,10 @@ data class ComposerOptions(
     val sendStyle: ComposerSendStyle = ComposerSendStyle.FILLED,
     /** Custom placeholder; empty means the stock one. */
     val placeholder: String = "",
+    /** Composer shadow elevation in dp, 0 = flat (the original look). */
+    val shadowDp: Int = 0,
 ) {
+    val clampedShadowDp: Int get() = shadowDp.coerceIn(MIN_SHADOW_DP, MAX_SHADOW_DP)
     val clampedCornerRadiusDp: Int get() = cornerRadiusDp.coerceIn(MIN_CORNER_RADIUS_DP, MAX_CORNER_RADIUS_DP)
     val clampedTextScale: Float
         get() = if (textScale.isFinite()) textScale.coerceIn(MIN_TEXT_SCALE, MAX_TEXT_SCALE) else 1f
@@ -344,6 +354,8 @@ data class ComposerOptions(
         const val MIN_MAX_LINES = 2
         const val MAX_MAX_LINES = 12
         const val DEFAULT_MAX_LINES = 8
+        const val MIN_SHADOW_DP = 0
+        const val MAX_SHADOW_DP = 16
     }
 }
 

@@ -17,6 +17,7 @@ enum class OnboardingStep(val calm: Boolean) {
     ASSISTANT(calm = true),
     PERMISSIONS(calm = true),
     FIRST_AGENT(calm = true),
+    CONTROL(calm = true),
     DONE(calm = true),
 }
 
@@ -48,6 +49,9 @@ object OnboardingFlow {
             if (facts.needsAssistant) add(OnboardingStep.ASSISTANT)
             if (facts.needsPermissions) add(OnboardingStep.PERMISSIONS)
             if (withAgents) add(OnboardingStep.FIRST_AGENT)
+            // The dashboard tab exists in every mode, so its tour step is
+            // unconditional and always lands right before the summary.
+            add(OnboardingStep.CONTROL)
             add(OnboardingStep.DONE)
         }
     }

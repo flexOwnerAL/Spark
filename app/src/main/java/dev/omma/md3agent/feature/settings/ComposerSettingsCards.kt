@@ -16,6 +16,7 @@ import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Attach_file
 import com.composables.icons.materialsymbols.rounded.Edit_square
 import com.composables.icons.materialsymbols.rounded.Height
+import com.composables.icons.materialsymbols.rounded.Layers
 import com.composables.icons.materialsymbols.rounded.Mic
 import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Send
@@ -111,6 +112,18 @@ internal fun ComposerCards(
                 shape = shape,
             )
         }
+        card("composer-shadow") { shape ->
+            SliderCard(
+                icon = MaterialSymbols.Rounded.Layers,
+                title = stringResource(R.string.composer_shadow),
+                value = composer.clampedShadowDp.toFloat(),
+                range = ComposerOptions.MIN_SHADOW_DP.toFloat()..ComposerOptions.MAX_SHADOW_DP.toFloat(),
+                steps = ComposerOptions.MAX_SHADOW_DP - ComposerOptions.MIN_SHADOW_DP - 1,
+                valueLabel = { stringResource(R.string.chat_appearance_dp_value, it.roundToInt()) },
+                onCommit = { value -> set { it.copy(shadowDp = value.roundToInt()) } },
+                shape = shape,
+            )
+        }
         card("composer-text-size") { shape ->
             SliderCard(
                 icon = MaterialSymbols.Rounded.Text_fields,
@@ -195,14 +208,14 @@ internal fun ComposerCards(
 }
 
 @get:StringRes
-private val AttachMenuStyle.label: Int
+internal val AttachMenuStyle.label: Int
     get() = when (this) {
         AttachMenuStyle.COMPACT -> R.string.chat_attach_menu_compact
         AttachMenuStyle.PANEL -> R.string.chat_attach_menu_panel
     }
 
 @get:StringRes
-private val ComposerShape.label: Int
+internal val ComposerShape.label: Int
     get() = when (this) {
         ComposerShape.PILL -> R.string.composer_shape_pill
         ComposerShape.ROUNDED -> R.string.composer_shape_rounded
@@ -210,7 +223,7 @@ private val ComposerShape.label: Int
     }
 
 @get:StringRes
-private val ComposerBackground.label: Int
+internal val ComposerBackground.label: Int
     get() = when (this) {
         ComposerBackground.SURFACE -> R.string.composer_background_surface
         ComposerBackground.ACCENT -> R.string.composer_background_accent
@@ -220,7 +233,7 @@ private val ComposerBackground.label: Int
     }
 
 @get:StringRes
-private val ComposerSendStyle.label: Int
+internal val ComposerSendStyle.label: Int
     get() = when (this) {
         ComposerSendStyle.FILLED -> R.string.composer_send_filled
         ComposerSendStyle.TONAL -> R.string.composer_send_tonal

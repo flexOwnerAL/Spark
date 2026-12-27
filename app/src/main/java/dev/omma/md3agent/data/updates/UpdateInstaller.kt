@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import dev.omma.md3agent.net.HttpClientProvider
 import dev.omma.md3agent.net.HttpStatusException
+import dev.omma.md3agent.system.shell.RootShell
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -62,19 +63,35 @@ sealed interface UpdateInstallState {
      * an app cannot relaunch its UI after MY_PACKAGE_REPLACED.
      */
     data class Installing(val version: String) : UpdateInstallState
+
+    /**
+     * Silent root install (`su -c 'pm install -r …'`) is running. The root
+     * manager's grant prompt pauses/resumes this activity, so unlike
+     * [Installing] this state must survive ON_RESUME untouched; a second tap
+     * must not start a parallel install either. On success Android kills
+     * and replaces this process; on denial/failure the controller falls
+     * back to the system installer on its own.
+     */
+    data class InstallingRoot(val version: String) : UpdateInstallState
     data class Failed(val version: String, val error: UpdateInstallError) : UpdateInstallState
 }
 
 /**
  * Hot-update path: download the release APK with progress, validate it,
- * then hand it to the system installer. One instance lives in AppContainer,
- * so the About screen and the update prompt share a single download.
+ * then install it. When the device has root (an `su` binary is present)
+ * the install is silent via `su -c 'pm install -r …'` — the grant prompt,
+ * if any, appears only at that moment, never for checking or downloading.
+ * Denial or any root failure falls back to the system installer, which is
+ * also the only path on devices without root. One instance lives in
+ * AppContainer, so the About screen and the update prompt share a single
+ * download.
  */
 class UpdateInstallController(
     context: Context,
     private val http: HttpClientProvider,
     private val checker: UpdateChecker,
     private val scope: CoroutineScope,
+    private val rootShell: RootShell = RootShell(),
 ) {
     private val appContext = context.applicationContext
 
@@ -84,11 +101,21 @@ class UpdateInstallController(
     @Volatile private var offer: UpdateStatus.Available? = null
     @Volatile private var downloadedFile: File? = null
     private var downloadJob: Job? = null
+    private var installJob: Job? = null
 
-    /** "Обновить": download (unless already downloaded), then go straight to the installer. */
+    /**
+     * Root install already failed (denied/error) for this update attempt:
+     * automatic continuations (returning from the unknown-sources settings)
+     * go straight to the system installer instead of prompting `su` again.
+     * An explicit new tap on "Обновить"/"Повторить" resets it.
+     */
+    @Volatile private var rootInstallFailed = false
+
+    /** "Обновить": download (unless already downloaded), then install right away. */
     fun start(available: UpdateStatus.Available) {
         val current = _state.value
-        if (current is UpdateInstallState.Downloading) return
+        if (current is UpdateInstallState.Downloading || current is UpdateInstallState.InstallingRoot) return
+        rootInstallFailed = false
         if ((current is UpdateInstallState.Ready || current is UpdateInstallState.NeedPermission ||
                 current is UpdateInstallState.Installing) && currentVersion() == available.version &&
             downloadedFile?.exists() == true
@@ -104,7 +131,8 @@ class UpdateInstallController(
 
     fun retry() {
         val available = offer ?: return
-        if (_state.value is UpdateInstallState.Downloading) return
+        if (_state.value is UpdateInstallState.Downloading || _state.value is UpdateInstallState.InstallingRoot) return
+        rootInstallFailed = false
         downloadJob?.cancel()
         downloadJob = scope.launch { downloadAndInstall(available) }
     }
@@ -115,7 +143,12 @@ class UpdateInstallController(
         if (_state.value is UpdateInstallState.Downloading) _state.value = UpdateInstallState.Idle
     }
 
-    /** Launches the system installer for the downloaded APK, or parks in NeedPermission. */
+    /**
+     * Installs the downloaded APK: silently through root when the device
+     * has it, otherwise through the system installer. A root denial or
+     * failure also lands in the system installer, so the update is never
+     * lost just because root said no.
+     */
     fun install() {
         val available = offer ?: return
         val file = downloadedFile
@@ -123,6 +156,56 @@ class UpdateInstallController(
             start(available)
             return
         }
+        if (_state.value is UpdateInstallState.InstallingRoot) return
+        if (!rootInstallFailed && rootAvailable()) {
+            _state.value = UpdateInstallState.InstallingRoot(available.version)
+            installJob = scope.launch {
+                if (!installViaRoot(file)) {
+                    rootInstallFailed = true
+                    installViaSystemInstaller(available, file)
+                }
+                // Success: Android replaces the package and kills this
+                // process; there is nothing left to update in the UI.
+            }
+            return
+        }
+        installViaSystemInstaller(available, file)
+    }
+
+    /**
+     * Root presence without asking for it: an executable `su` on PATH or in
+     * a known location. Statting files never triggers the grant prompt, so
+     * this is safe to check at install time — and it is checked fresh on
+     * every install because temporary root can appear/disappear between
+     * updates. Presence is not a grant: the one and only `su` request is
+     * the `pm install` itself.
+     */
+    private fun rootAvailable(): Boolean {
+        val pathDirs = System.getenv("PATH")?.split(':').orEmpty()
+        return (pathDirs + SU_DIRS).any { dir -> dir.isNotEmpty() && File(dir, "su").canExecute() }
+    }
+
+    /** `su -c 'pm install -r <apk>'`; true only on a real pm Success. */
+    private suspend fun installViaRoot(file: File): Boolean = try {
+        val result = rootShell.run(
+            "pm install -r ${shellQuote(file.absolutePath)}",
+            ROOT_INSTALL_TIMEOUT_MS,
+        )
+        // pm can exit 0 while printing "Failure [INSTALL_FAILED_…]", so the
+        // Success line is the verdict, not the exit code alone.
+        !result.timedOut && result.exitCode == 0 && result.stdout.contains(PM_SUCCESS)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // su vanished, was denied hard, or the shell wrapper failed:
+        // caller falls back to the system installer.
+        false
+    }
+
+    private fun shellQuote(path: String): String = "'" + path.replace("'", "'\\''") + "'"
+
+    /** Launches the system installer for the downloaded APK, or parks in NeedPermission. */
+    private fun installViaSystemInstaller(available: UpdateStatus.Available, file: File) {
         if (!canInstallPackages()) {
             _state.value = UpdateInstallState.NeedPermission(available.version)
             return
@@ -170,6 +253,8 @@ class UpdateInstallController(
      * unknown-sources settings continues the install automatically;
      * returning from the installer while this (old) process is still alive
      * means the install did not complete, so offer "Установить" again.
+     * [UpdateInstallState.InstallingRoot] is deliberately untouched: the
+     * root grant prompt itself pauses/resumes the activity mid-install.
      */
     fun onResume() {
         when (val current = _state.value) {
@@ -187,6 +272,7 @@ class UpdateInstallController(
         is UpdateInstallState.Ready -> current.version
         is UpdateInstallState.NeedPermission -> current.version
         is UpdateInstallState.Installing -> current.version
+        is UpdateInstallState.InstallingRoot -> current.version
         is UpdateInstallState.Failed -> current.version
         UpdateInstallState.Idle -> null
     }
@@ -405,5 +491,15 @@ class UpdateInstallController(
         const val PROGRESS_STEP_MS = 150L
         const val ERROR_EXCERPT_BYTES = 4L * 1024
         const val MAX_APK_BYTES = 512L * 1024 * 1024
+
+        /** Where root managers (Magisk/KernelSU/SukiSU/APatch) expose `su`. */
+        val SU_DIRS = listOf(
+            "/system/bin", "/system/xbin", "/sbin", "/system/sbin",
+            "/vendor/bin", "/odm/bin", "/product/bin", "/debug_ramdisk",
+        )
+        const val PM_SUCCESS = "Success"
+
+        /** Generous: covers the user reading and answering the su grant prompt, plus the install. */
+        const val ROOT_INSTALL_TIMEOUT_MS = 120_000L
     }
 }

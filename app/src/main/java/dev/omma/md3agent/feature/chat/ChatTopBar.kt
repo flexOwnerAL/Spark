@@ -61,7 +61,6 @@ import dev.omma.md3agent.feature.home.NameDialog
 import dev.omma.md3agent.feature.models.label
 import dev.omma.md3agent.ui.components.BackButton
 import dev.omma.md3agent.ui.components.ChatBadge
-import dev.omma.md3agent.ui.components.ModelChip
 import dev.omma.md3agent.ui.haptics.clickHaptics
 
 private enum class ChatDialog { RENAME, DELETE, LOOK }
@@ -196,7 +195,7 @@ internal fun ClassicChatBar(
             if (state.isStarted) {
                 StartedChatTitle(title, state, actions)
             } else {
-                Text(title, style = MaterialTheme.typography.titleMediumEmphasized.scaledBy(options.clampedTitleScale), color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                HeaderTitleModelRow(title, state, actions)
             }
         }
     }
@@ -213,9 +212,9 @@ internal fun ClassicChatBar(
                 }
             }
             if (options.showMenuButton) ChatMenu(state, actions)
-        } else if (options.showModel) {
-            ModelChip(family = state.modelFamily, label = state.modelLabel(), onClick = actions.pickModel, modifier = Modifier.padding(end = 8.dp))
         }
+        // New chat: no right-hand model chip — it sits next to the title
+        // (HeaderTitleModelRow), at the edge the alignment setting picks.
     }
     val order = state.layout.normalizedOrder()
     if (order != DEFAULT_HEADER_ORDER) {
@@ -286,12 +285,15 @@ private fun StartedChatTitle(title: String, state: ChatUiState, actions: ChatMen
                     .clip(CircleShape).morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClickLabel = stringResource(R.string.chat_look_title), onClick = actions.look),
             )
         }
-        Column {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized.scaledBy(options.clampedTitleScale), color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.renameOnLongPress(actions.rename))
-            if (options.showModel || options.showAgent || options.showProject) {
-                // Classic shows the meter as a pill in the actions row, so
-                // the subtitle line must not repeat it.
-                HeaderSubtitleLine(state, actions, includeContext = false)
+        Column(
+            horizontalAlignment = if (state.titleCentered()) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            HeaderTitleModelRow(title, state, actions)
+            if (options.showAgent || options.showProject) {
+                // The model is in the title row above; classic shows the
+                // meter as a pill in the actions row, so the subtitle line
+                // repeats neither.
+                HeaderSubtitleLine(state, actions, includeContext = false, includeModel = false)
             }
         }
     }

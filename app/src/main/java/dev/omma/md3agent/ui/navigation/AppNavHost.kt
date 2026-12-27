@@ -175,6 +175,7 @@ private fun AppNavGraph(
                     ipRotation = { navController.navigate(IpRotationSettingsRoute) },
                     tools = { navController.navigate(ToolSettingsRoute) },
                     reminders = { navController.navigate(RemindersRoute) },
+                    scheduled = { navController.navigate(ScheduledTasksRoute) },
                     voice = { navController.navigate(VoiceSettingsRoute) },
                     access = { navController.navigate(DeviceAccessRoute) },
                     notifications = { navController.navigate(NotificationSettingsRoute) },

@@ -1,13 +1,18 @@
 package dev.omma.md3agent.feature.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,10 +33,42 @@ import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.SettingsScaffold
 import dev.omma.md3agent.ui.components.appViewModel
 
+/**
+ * Settings › Chat opens on the full-screen visual editor (the chat itself,
+ * tap an element to change it); «Все настройки» in the editor opens this
+ * full list, and back from the list returns to the editor.
+ */
 @Composable
 fun ChatSettingsScreen(onBack: () -> Unit) {
     val viewModel = appViewModel { SettingsViewModel(it.settings) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var showAllSettings by rememberSaveable { mutableStateOf(false) }
+    val current = settings
+    if (!showAllSettings) {
+        if (current == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        } else {
+            ChatVisualEditor(
+                chat = current.chat,
+                update = viewModel::updateChat,
+                onBack = onBack,
+                onAllSettings = { showAllSettings = true },
+            )
+        }
+        return
+    }
+    BackHandler { showAllSettings = false }
+    ChatSettingsList(viewModel, settings, onBack = { showAllSettings = false })
+}
+
+@Composable
+private fun ChatSettingsList(
+    viewModel: SettingsViewModel,
+    settings: dev.omma.md3agent.data.settings.AppSettings?,
+    onBack: () -> Unit,
+) {
     val headerStyles = ChatHeaderStyle.entries.map { DropdownOption(it, stringResource(it.label)) }
     val contextDisplays = ContextDisplay.entries.map { DropdownOption(it, stringResource(it.label)) }
 
@@ -138,7 +175,7 @@ fun ChatSettingsScreen(onBack: () -> Unit) {
 }
 
 @get:StringRes
-private val ContextDisplay.label: Int
+internal val ContextDisplay.label: Int
     get() = when (this) {
         ContextDisplay.NUMBERS -> R.string.chat_context_display_numbers
         ContextDisplay.RING -> R.string.chat_context_display_ring
