@@ -52,7 +52,6 @@ import dev.omma.md3agent.ui.components.appViewModel
 import dev.omma.md3agent.ui.components.bottomEdgeFade
 import dev.omma.md3agent.ui.navigation.LaunchTarget
 import dev.omma.md3agent.data.updates.UpdateStatus
-import dev.omma.md3agent.ui.haptics.rememberHaptics
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -78,7 +77,6 @@ fun MainScreen(
         .collectAsStateWithLifecycle(initialValue = dev.omma.md3agent.data.settings.InterfaceSettings())
     val pager = rememberPagerState { MainTab.entries.size }
     val scope = rememberCoroutineScope()
-    val haptics = rememberHaptics()
     val tab = MainTab.entries[pager.targetPage]
     val open = { target: MainTab -> scope.launch { pager.animateScrollToPage(target.ordinal) } }
     val home = appViewModel { HomeViewModel(it.chats, it.settings, it.conversations) }
@@ -117,7 +115,6 @@ fun MainScreen(
 
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.drop(1).collect {
-            haptics.tick()
             expanded = true
         }
     }
@@ -174,7 +171,6 @@ fun MainScreen(
                     iconScale = uiSettings.navIconScale,
                     onSelect = { target -> if (target == tab) reselects.tryEmit(target) else open(target) },
                     onNewChat = {
-                        haptics.tap()
                         // "+" inside a project/folder creates the chat there,
                         // not in the general list.
                         if (tab == MainTab.CHATS) home.expectNewChatInCurrent() else home.expectNewChatInProject(null)

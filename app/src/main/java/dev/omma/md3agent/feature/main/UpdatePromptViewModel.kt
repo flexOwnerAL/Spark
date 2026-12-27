@@ -51,6 +51,7 @@ class UpdatePromptViewModel(
                 }
         }
         viewModelScope.launch {
+            if (installer.state.value !is UpdateInstallState.Idle) return@launch
             val interfaceSettings = settings.current().ui
             val now = System.currentTimeMillis()
             val due = UpdatePromptPolicy.shouldCheck(

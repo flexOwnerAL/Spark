@@ -66,6 +66,18 @@ import dev.omma.md3agent.feature.home.ChatFilter
 import dev.omma.md3agent.feature.home.HomeScreen
 import dev.omma.md3agent.feature.settings.ScheduledTasksScreen
 import dev.omma.md3agent.system.share.SharedIntake
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.omma.md3agent.feature.chat.SubagentScreen
+import dev.omma.md3agent.feature.chat.lightbox.LocalShowInChat
+import dev.omma.md3agent.feature.main.UpdateDownloadDialog
+import dev.omma.md3agent.feature.phoneuse.OwnScreenPage
+import dev.omma.md3agent.feature.phoneuse.OwnScreensPage
+import dev.omma.md3agent.feature.settings.BackupScreen
+import dev.omma.md3agent.feature.settings.LocalSpeechScreen
+import dev.omma.md3agent.feature.settings.SkillsScreen
+import dev.omma.md3agent.feature.settings.SubagentSettingsScreen
+import dev.omma.md3agent.feature.settings.SubagentTypeScreen
+import dev.omma.md3agent.feature.settings.UsageScreen
 
 @Composable
 fun AppNavHost(
@@ -104,6 +116,7 @@ private fun AppNavGraph(
     val navController = rememberNavController()
     val backMotion = rememberBackMotion(navController)
     var homeRequest by remember { mutableStateOf<LaunchTarget?>(null) }
+    UpdateDownloadDialog(container.updateDownloader)
     LaunchedEffect(chatToOpen) {
         val chatId = chatToOpen ?: return@LaunchedEffect
         navController.navigate(ChatRoute(chatId)) { popUpTo(HomeRoute) }
@@ -132,6 +145,7 @@ private fun AppNavGraph(
         navController.navigate(ChatRoute()) { popUpTo(HomeRoute) }
         onSharedHandled()
     }
+    CompositionLocalProvider(LocalShowInChat provides { origin -> navController.navigate(ChatRoute(origin.chatId, focusMessageId = origin.messageId)) }) {
     NavHost(
         navController = navController,
         startDestination = start,
@@ -182,9 +196,13 @@ private fun AppNavGraph(
                     notifications = { navController.navigate(NotificationSettingsRoute) },
                     assistantInvoke = { navController.navigate(AssistantInvokeRoute) },
                     phoneUse = { navController.navigate(PhoneUseRoute) },
+                    subagents = { navController.navigate(SubagentSettingsRoute) },
                     mcp = { navController.navigate(McpServersRoute) },
                     plugins = { navController.navigate(PluginsSettingsRoute) },
                     integrations = { navController.navigate(IntegrationsSettingsRoute) },
+                    skills = { navController.navigate(SkillsRoute) },
+                    usage = { navController.navigate(UsageRoute) },
+                    backup = { navController.navigate(BackupRoute) },
                     mode = { navController.navigate(ModeRoute) },
                     editAgent = { navController.navigate(AgentEditorRoute(it)) },
                 ),
@@ -212,6 +230,36 @@ private fun AppNavGraph(
                 focusMessageId = route.focusMessageId,
                 onBack = navController::popBackStack,
                 onOpenChat = { navController.navigate(ChatRoute(it)) },
+                onOpenFolder = { navController.navigate(it.toRoute()) },
+                onOpenSubagent = { id, incognito -> navController.navigate(SubagentRoute(id, incognito)) },
+                onOpenScreens = { family, selected, incognito ->
+                    navController.navigate(if (selected == null) OwnScreensRoute(family, incognito) else OwnScreenRoute(family, selected, incognito))
+                },
+            )
+        }
+        screen<OwnScreensRoute>(backMotion) { entry ->
+            val route = entry.toRoute<OwnScreensRoute>()
+            OwnScreensPage(
+                chatId = route.chatId,
+                incognito = route.incognito,
+                onBack = navController::popBackStack,
+                onOpen = { navController.navigate(OwnScreenRoute(route.chatId, it, route.incognito)) },
+                onReport = { navController.navigate(SubagentRoute(it, route.incognito)) },
+            )
+        }
+        screen<OwnScreenRoute>(backMotion) { entry ->
+            val route = entry.toRoute<OwnScreenRoute>()
+            OwnScreenPage(route.familyId, route.chatId, route.incognito, onBack = navController::popBackStack)
+        }
+        screen<SubagentRoute>(backMotion) { entry ->
+            val route = entry.toRoute<SubagentRoute>()
+            SubagentScreen(
+                chatId = route.chatId,
+                incognito = route.incognito,
+                onBack = navController::popBackStack,
+                onOpenChat = { navController.navigate(ChatRoute(it)) },
+                onOpenFolder = { navController.navigate(it.toRoute()) },
+                onOpenScreen = { family, id -> navController.navigate(OwnScreenRoute(family, id, route.incognito)) },
             )
         }
         screen<ProviderEditorRoute>(backMotion) { entry ->
@@ -254,7 +302,12 @@ private fun AppNavGraph(
                 },
             )
         }
+        // Our settings screens are single pages (no upstream page split),
+        // so Memory/PhoneUse/Voice open directly without sub-page routes.
         screen<MemorySettingsRoute>(backMotion) { MemorySettingsScreen(onBack = navController::popBackStack) }
+        screen<SkillsRoute>(backMotion) { SkillsScreen(onBack = navController::popBackStack) }
+        screen<UsageRoute>(backMotion) { UsageScreen(onBack = navController::popBackStack) }
+        screen<BackupRoute>(backMotion) { BackupScreen(onBack = navController::popBackStack) }
         screen<NetworkSettingsRoute>(backMotion) { NetworkSettingsScreen(onBack = navController::popBackStack) }
         screen<IpRotationSettingsRoute>(backMotion) { IpRotationSettingsScreen(onBack = navController::popBackStack) }
         screen<ToolSettingsRoute>(backMotion) { ToolSettingsScreen(onBack = navController::popBackStack) }
@@ -268,6 +321,16 @@ private fun AppNavGraph(
         screen<DeviceAccessRoute>(backMotion) { DeviceAccessScreen(onBack = navController::popBackStack) }
         screen<NotificationSettingsRoute>(backMotion) { NotificationSettingsScreen(onBack = navController::popBackStack) }
         screen<AssistantInvokeRoute>(backMotion) { AssistantInvokeSettingsScreen(onBack = navController::popBackStack) }
+        screen<SubagentSettingsRoute>(backMotion) {
+            SubagentSettingsScreen(
+                onBack = navController::popBackStack,
+                onEditType = { navController.navigate(SubagentTypeRoute(it)) },
+                onOpenPhoneUse = { navController.navigate(PhoneUseRoute) },
+            )
+        }
+        screen<SubagentTypeRoute>(backMotion) { entry ->
+            SubagentTypeScreen(typeId = entry.toRoute<SubagentTypeRoute>().typeId, onDone = navController::popBackStack)
+        }
         screen<PhoneUseRoute>(backMotion) { PhoneUseSettingsScreen(onBack = navController::popBackStack) }
         screen<AppearanceRoute>(backMotion) { AppearanceScreen(onBack = navController::popBackStack) }
         screen<ChatSettingsRoute>(backMotion) { ChatSettingsScreen(onBack = navController::popBackStack) }
@@ -300,7 +363,11 @@ private fun AppNavGraph(
             VoiceSettingsScreen(
                 onBack = navController::popBackStack,
                 onEditProvider = { navController.navigate(VoiceProviderEditorRoute(it)) },
+                onOpenLocalSpeech = { navController.navigate(LocalSpeechRoute) },
             )
+        }
+        screen<LocalSpeechRoute>(backMotion) {
+            LocalSpeechScreen(onBack = navController::popBackStack)
         }
         screen<PluginsSettingsRoute>(backMotion) { PluginsSettingsScreen(onBack = navController::popBackStack) }
         screen<IntegrationsSettingsRoute>(backMotion) { IntegrationsSettingsScreen(onBack = navController::popBackStack) }
@@ -316,6 +383,7 @@ private fun AppNavGraph(
         screen<VoiceProviderEditorRoute>(backMotion) { entry ->
             VoiceProviderEditorScreen(providerId = entry.toRoute<VoiceProviderEditorRoute>().providerId, onDone = navController::popBackStack)
         }
+    }
     }
 }
 

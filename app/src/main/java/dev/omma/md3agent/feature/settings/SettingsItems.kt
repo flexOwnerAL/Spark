@@ -64,6 +64,16 @@ val SETTINGS_ITEMS: List<SettingsItem> = listOf(
     SettingsItem(SettingsPage.VOICE, R.string.voice_settings_engine, R.string.voice_settings_section_output),
     SettingsItem(SettingsPage.VOICE, R.string.voice_settings_speech_provider, R.string.voice_settings_section_output),
 
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_calls_title, R.string.subagents_section_work),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_context_title, R.string.subagents_section_work),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_model_title, R.string.subagents_section_work),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_own_screens, R.string.subagents_section_work),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_at_once, R.string.subagents_section_limits),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_steps, R.string.subagents_section_limits),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_minutes, R.string.subagents_section_limits),
+    SettingsItem(SettingsPage.SUBAGENTS, R.string.subagents_type_add, R.string.subagents_section_types),
+
+    SettingsItem(SettingsPage.PHONE_USE, R.string.phone_power),
     SettingsItem(SettingsPage.PHONE_USE, R.string.phone_use_overlay),
     SettingsItem(SettingsPage.PHONE_USE, R.string.phone_use_start_glow),
     SettingsItem(SettingsPage.PHONE_USE, R.string.phone_use_help_sound),
@@ -106,6 +116,11 @@ val SETTINGS_ITEMS: List<SettingsItem> = listOf(
 
     SettingsItem(SettingsPage.NETWORK, R.string.network_doh_title),
     SettingsItem(SettingsPage.NETWORK, R.string.network_doh_server, R.string.network_doh_title),
+    SettingsItem(SettingsPage.NETWORK, R.string.network_proxy_title),
+    SettingsItem(SettingsPage.NETWORK, R.string.network_proxy_address, R.string.network_proxy_title),
+
+    SettingsItem(SettingsPage.BACKUP, R.string.backup_export),
+    SettingsItem(SettingsPage.BACKUP, R.string.backup_import),
 
     SettingsItem(SettingsPage.IP_ROTATION, R.string.ip_rotation_enabled),
     SettingsItem(SettingsPage.IP_ROTATION, R.string.ip_rotation_interval, R.string.settings_ip_rotation),

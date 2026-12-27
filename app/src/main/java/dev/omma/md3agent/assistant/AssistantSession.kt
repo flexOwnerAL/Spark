@@ -34,7 +34,11 @@ import dev.omma.md3agent.ui.haptics.ProvideHaptics
 import dev.omma.md3agent.ui.haptics.clickHaptics
 import dev.omma.md3agent.ui.theme.AssistantTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class AssistantSession(context: Context) :
     VoiceInteractionSession(context),
@@ -49,6 +53,7 @@ class AssistantSession(context: Context) :
     private var activation = 0
     private var contentHost: FrameLayout? = null
     private var backHandler: (() -> Boolean)? = null
+    private var mounting: Job? = null
 
     override val lifecycle: Lifecycle get() = lifecycleRegistry
     override val viewModelStore = ViewModelStore()
@@ -72,8 +77,15 @@ class AssistantSession(context: Context) :
         super.onShow(args, showFlags)
         container.screenContext.clear()
         activation += 1
-        window.window?.clearFlags(UNTOUCHABLE_FLAGS)
-        mountContent(activation)
+        window.window?.let {
+            it.clearFlags(UNTOUCHABLE_FLAGS)
+            it.decorView.visibility = View.VISIBLE
+        }
+        contentHost?.let { host ->
+            host.translationY = 0f
+            host.alpha = 1f
+        }
+        mountWhenSettingsReady(activation)
         container.visibility.onOverlayShown(true)
         container.assistant.onShown(close = ::hide, resume = ::restoreAfterPicker)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
@@ -81,7 +93,9 @@ class AssistantSession(context: Context) :
     }
 
     override fun onHide() {
+        mounting?.cancel()
         contentHost?.removeAllViews()
+        viewModelStore.clear()
         window.window?.clearFlags(UNTOUCHABLE_FLAGS)
         backHandler = null
         container.assistant.onHidden()
@@ -121,6 +135,14 @@ class AssistantSession(context: Context) :
                 decor.setViewTreeViewModelStoreOwner(this)
                 decor.setViewTreeSavedStateRegistryOwner(this)
             }
+        }
+    }
+
+    private fun mountWhenSettingsReady(shownActivation: Int) {
+        mounting?.cancel()
+        mounting = container.applicationScope.launch(Dispatchers.Main.immediate) {
+            withTimeoutOrNull(SETTINGS_WAIT_MS) { container.assistantSettings.first { it != null } }
+            mountContent(shownActivation)
         }
     }
 
@@ -193,5 +215,6 @@ class AssistantSession(context: Context) :
     private companion object {
         const val UNTOUCHABLE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         const val SCREEN_ELEMENTS_CHARS = 6_000
+        const val SETTINGS_WAIT_MS = 1_500L
     }
 }

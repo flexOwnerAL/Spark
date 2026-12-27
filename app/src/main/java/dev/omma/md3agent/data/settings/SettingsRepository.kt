@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dev.omma.md3agent.data.backup.SecretFields
 import dev.omma.md3agent.llm.models.ReasoningEffort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +108,26 @@ class SettingsRepository(
                     cipher.encrypt(json.encodeToString(providerListSerializer, existing + missing))
             }
             prefs[Keys.PRESET_PROVIDERS_SEEDED] = true
+        }
+    }
+
+    suspend fun snapshot(): Map<String, String> = withContext(Dispatchers.Default) {
+        store.data.first().asMap().entries.mapNotNull { (key, value) ->
+            val text = value as? String ?: return@mapNotNull null
+            val plain = if (key.name.endsWith(ENCRYPTED_SUFFIX)) runCatching { cipher.decrypt(text) }.getOrNull() else text
+            plain?.let { key.name to it }
+        }.toMap()
+    }
+
+    suspend fun restore(values: Map<String, String>, fillSecrets: Boolean) = store.edit { prefs ->
+        values.forEach { (name, value) ->
+            val key = stringPreferencesKey(name)
+            if (name.endsWith(ENCRYPTED_SUFFIX)) {
+                val current = prefs[key]?.let { runCatching { cipher.decrypt(it) }.getOrNull() }
+                prefs[key] = cipher.encrypt(if (fillSecrets) SecretFields.fill(value, current) else value)
+            } else {
+                prefs[key] = value
+            }
         }
     }
 
@@ -369,5 +390,6 @@ class SettingsRepository(
 
     private companion object {
         const val TAG = "SettingsRepository"
+        const val ENCRYPTED_SUFFIX = "_encrypted"
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,10 +32,10 @@ internal fun compactHeaderHeight(): Dp =
         headerBaseHeight(ChatHeaderStyle.COMPACT, HeaderSize.MEDIUM)
 
 /**
- * The original compact header: back circle, title + model on one line at
- * the left edge (centred only when CENTER alignment is chosen), agent /
- * project / context subtitle below, menu button on the right. Every part
- * follows [ChatUiState.headerOptions].
+ * The compact header: back circle on the left, title centred with the
+ * model in smaller text centred under it, menu button on the right.
+ * Every part follows [ChatUiState.headerOptions]; the stored
+ * title-alignment setting does not move the centred stack.
  */
 @Composable
 internal fun CompactChatHeader(
@@ -46,7 +47,7 @@ internal fun CompactChatHeader(
     modifier: Modifier = Modifier,
 ) {
     val options = state.headerOptions
-    val centered = state.titleCentered()
+    val centered = true
     Row(
         modifier
             .fillMaxWidth()
@@ -59,8 +60,8 @@ internal fun CompactChatHeader(
     ) {
         state.layout.normalizedOrder().forEach { part ->
             when (part) {
-                // Hidden buttons reserve their slot only for a centred
-                // title; at start alignment the title sits at the edge.
+                // Hidden buttons reserve their slot so the centred
+                // title stays centred.
                 HeaderPart.BACK -> HeaderBackButton(state, onBack, reserveSpace = centered)
                 HeaderPart.MENU -> HeaderMenuButton(state, actions, reserveSpace = centered)
                 HeaderPart.TITLE -> Column(
@@ -68,11 +69,29 @@ internal fun CompactChatHeader(
                     horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
                     HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
-                    if (state.isStarted) HeaderSubtitleLine(state, actions, includeModel = false)
                 }
             }
         }
     }
+}
+
+/** Plain header band for sub-pages (subagent screen, own-screen page). */
+@Composable
+internal fun HeaderBar(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .headerBackground(
+                dev.omma.md3agent.data.settings.ChatHeaderOptions(),
+                overGradient = false,
+            )
+            .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+            .height(headerBaseHeight(ChatHeaderStyle.COMPACT, HeaderSize.MEDIUM))
+            .padding(horizontal = SIDE_PADDING),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SIDE_GAP),
+        content = content,
+    )
 }
 
 @Composable

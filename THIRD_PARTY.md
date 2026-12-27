@@ -19,9 +19,13 @@ Vendor glyphs in `app/src/main/res/drawable/ic_vendor_*.xml` are monochrome trac
 
 # Screenshots
 
-- `docs/screenshots/assistant.png` shows a photograph by Cassidy James on Unsplash (CC0-1.0) behind the assistant sheet
+- `docs/screenshots/assistant.png` and `docs/screenshots/phone-use.png` show a photograph by Cassidy James on Unsplash (CC0-1.0) behind the assistant
 
 # Libraries
 
 - [dyn4j](https://github.com/dyn4j/dyn4j) (BSD-3-Clause, Copyright (c) William Bittle): 2D physics for the avatar knockout and the about screen playground
 - [jlatexmath-android](https://github.com/noties/jlatexmath-android) (GPL-2.0, JLaTeXMath): LaTeX formula rendering in replies
+
+# Native binaries
+
+- [tinyasr](https://github.com/dkaraush/tinyasr) (GPL-3.0-or-later, by dkaraush, the speech recognition used by Telegram): on-device speech recognition built from the crate in `native/asr` and the JNI bridge in `app/src/main/cpp`; its language models are downloaded by the user from the project repository, they were trained on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (CC BY 3.0, ESPnet) and use [Silero VAD](https://github.com/snakers4/silero-vad) (MIT)

@@ -15,6 +15,14 @@ import dev.omma.md3agent.conversation.UserPrompts
 import dev.omma.md3agent.data.attachments.Attachment
 import dev.omma.md3agent.data.attachments.AttachmentStore
 import dev.omma.md3agent.data.attachments.AttachmentTooLargeException
+import dev.omma.md3agent.data.changes.ChangeDirection
+import dev.omma.md3agent.data.changes.ChangeOutcome
+import dev.omma.md3agent.data.changes.ChangePlan
+import dev.omma.md3agent.data.changes.ChangeRollback
+import dev.omma.md3agent.data.changes.DiffLine
+import dev.omma.md3agent.data.changes.FileChange
+import dev.omma.md3agent.data.changes.FileHistory
+import dev.omma.md3agent.data.changes.ReplyChanges
 import dev.omma.md3agent.data.chat.ChatBranch
 import dev.omma.md3agent.data.chat.ChatLook
 import dev.omma.md3agent.data.chat.ChatRepository
@@ -53,6 +61,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -106,6 +115,10 @@ data class ChatUiState(
      * Sample states in settings previews keep the default true.
      */
     val isSettingsLoaded: Boolean = true,
+    val incognito: Boolean = false,
+    val blockScreenshots: Boolean = false,
+    val canSpeak: Boolean = true,
+    val parentChatId: String? = null,
 ) {
     val isStarted: Boolean get() = chatId != null
 
@@ -132,6 +145,11 @@ class ChatViewModel(
     private val appScope: CoroutineScope,
     synthesizers: (VoiceSettings, AgentProfile) -> SpeechSynthesizer,
     private val screenNote: () -> String? = { null },
+    private val incognito: Boolean = false,
+    private val history: FileHistory? = null,
+    private val rollback: ChangeRollback? = null,
+    private val draftPersistence: Boolean = true,
+    private val viewOnly: Boolean = false,
 ) : ViewModel() {
     private val chatId = MutableStateFlow(initialChatId)
     private val pendingFocus = MutableStateFlow(focusMessageId)
@@ -143,7 +161,8 @@ class ChatViewModel(
     val deletedMessages: StateFlow<DeletedMessages?> = _deletedMessages.asStateFlow()
     private val _speechError = MutableStateFlow<String?>(null)
     private val pending = MutableStateFlow(PendingAttachments(items = restoredAttachments(initialChatId)))
-    private var draftText = chats.draft(initialChatId).text
+    private var draftText = if (draftPersistence) chats.draft(initialChatId).text else ""
+    private var draftHandedOff = false
     private val pendingSelection = MutableStateFlow<ModelSelection?>(null)
     private val pendingAgentId = MutableStateFlow<String?>(null)
     /** Preset picked before the chat exists: (chosen, presetId); null = not picked yet. */
@@ -191,13 +210,80 @@ class ChatViewModel(
         .combine(chats.observeProjects()) { state, projects ->
             state.copy(projectName = projects.firstOrNull { it.id == state.projectId }?.name)
         }
-        .combine(pending) { state, attached -> state.copy(pendingAttachments = attached.items, isImporting = attached.importing > 0) }
+        .combine(pending) { state, attached -> state.copy(pendingAttachments = attached.items, isImporting = attached.importing > 0, incognito = incognito) }
         .distinctUntilChanged()
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             ChatUiState(chatId = initialChatId, isSettingsLoaded = false),
         )
+
+    val changes: StateFlow<Map<String, ReplyChanges>> = chatId
+        .flatMapLatest { id ->
+            val log = history
+            if (id == null || log == null) {
+                flowOf(emptyMap())
+            } else {
+                combine(state.map { replyCallIds(it.messages) }.distinctUntilChanged(), log.observe(id)) { calls, revisions -> log.replyChanges(calls, revisions) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyMap())
+
+    val subagents: StateFlow<List<SubagentUi>> = chatId
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else combine(chats.observeSubagents(id), runner.subagents.live, runner.drafts, prompts.pending) { rows, live, drafts, asked ->
+                SubagentList.build(rows, live, drafts, asked.keys)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val isLiveSubagent: StateFlow<Boolean> = combine(chatId, runner.subagents.live, runner.drafts) { id, live, drafts -> id != null && (id in live || id in drafts) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    fun stopSubagent(id: String) {
+        if (!runner.subagents.stop(id)) runner.cancel(id)
+    }
+
+    fun stopSubagents() {
+        chatId.value?.let(runner.subagents::stopAll)
+    }
+
+    fun stopSelf() {
+        chatId.value?.let(::stopSubagent)
+    }
+
+    fun respondToSubagent(subagent: SubagentUi, decision: ApprovalDecision) {
+        subagent.approval?.let { approvals.respond(subagent.id, it.id, decision) }
+    }
+
+    private fun replyCallIds(messages: List<ChatItem>): Map<String, Set<String>> =
+        messages.filterIsInstance<ChatItem.Reply>().associate { reply -> reply.id to reply.callIds() }.filterValues { it.isNotEmpty() }
+
+    suspend fun diffOf(change: FileChange): List<DiffLine>? = history?.diff(change)
+
+    suspend fun planChanges(files: List<FileChange>, direction: ChangeDirection): List<ChangePlan> =
+        rollback?.plan(files, direction, fileScope()).orEmpty()
+
+    suspend fun applyChanges(plans: List<ChangePlan>, overwrite: Set<String>, direction: ChangeDirection) {
+        val outcomes = rollback?.apply(plans, overwrite, direction, fileScope()).orEmpty()
+        reportUnfinished(outcomes)
+    }
+
+    private suspend fun fileScope() = settings.current().tools.access.files
+
+    private fun reportUnfinished(outcomes: List<ChangeOutcome>) {
+        val unfinished = outcomes.count { it !is ChangeOutcome.Done }
+        if (unfinished > 0) _errors.value = UiText.Resource(R.string.changes_not_restored, listOf(unfinished))
+    }
+
+    suspend fun changesAfter(messageId: String): ReplyChanges? {
+        val id = chatId.value ?: return null
+        val log = history ?: return null
+        val callIds = state.value.messages.dropWhile { it.id != messageId }.drop(1)
+            .filterIsInstance<ChatItem.Reply>().flatMap { it.callIds() }.toSet()
+        if (callIds.isEmpty()) return null
+        return log.replyChanges(mapOf(AFTER_EDIT to callIds), log.observe(id).first())[AFTER_EDIT]
+    }
 
     init {
         viewModelScope.launch {
@@ -274,13 +360,16 @@ class ChatViewModel(
 
     fun saveDraft(text: String) {
         draftText = text
-        persistDraft()
+        draftHandedOff = true
+        chats.saveDraft(chatId.value, draftText, pending.value.items)
     }
 
-    private fun persistDraft() = chats.saveDraft(chatId.value, draftText, pending.value.items)
+    private fun persistDraft() {
+        if (draftPersistence) chats.saveDraft(chatId.value, draftText, pending.value.items)
+    }
 
     private fun restoredAttachments(id: String?): List<Attachment> =
-        chats.draft(id).attachments.filter { attachments.file(it).exists() }
+        if (draftPersistence) chats.draft(id).attachments.filter { attachments.file(it).exists() } else emptyList()
 
     fun rename(title: String) {
         val id = chatId.value ?: return
@@ -294,7 +383,7 @@ class ChatViewModel(
 
     fun delete() {
         val id = chatId.value ?: return
-        runner.cancel(id)
+        runner.abandon(id)
         appScope.launch { chats.trash(setOf(id)) }
     }
 
@@ -304,7 +393,9 @@ class ChatViewModel(
         val messageIds = when (item) {
             is ChatItem.User -> listOf(item.id)
             is ChatItem.Reply -> item.messageIds
+            is ChatItem.SubagentNotice, ChatItem.LoadEarlier -> emptyList()
         }
+        if (messageIds.isEmpty()) return
         viewModelScope.launch { _deletedMessages.value = chats.deleteMessages(id, messageIds) }
     }
 
@@ -472,6 +563,7 @@ class ChatViewModel(
             look = chat?.let { ChatLook.of(it.iconKey, it.colorKey, it.shapeKey) } ?: ChatLook.Default,
             messages = items,
             contextTokens = ContextMeter.usedBy(branch.messages),
+            parentChatId = chat?.parentChatId,
             isStreaming = draft != null,
             focusItemId = focus?.let { ChatTimeline.itemFor(it, branch.messages, items) },
         )
@@ -481,13 +573,42 @@ class ChatViewModel(
         pendingFocus.value = null
     }
 
+    /**
+     * Upstream pagination entry point. Spark's MessageList already windows
+     * the list internally and grows it on scroll, so there is no page
+     * state to advance here.
+     */
+    fun loadEarlier() = Unit
+
     override fun onCleared() {
         speaker.stop()
+        if (viewOnly) return
+        if (incognito) discardIncognito()
+        else if (!draftPersistence && !draftHandedOff) discardPendingAttachments()
+    }
+
+    private fun discardPendingAttachments() {
+        val unsent = pending.value.items
+        if (unsent.isNotEmpty()) appScope.launch { attachments.delete(unsent) }
+    }
+
+    private fun discardIncognito() {
+        val id = chatId.value
+        val unsent = pending.value.items
+        appScope.launch {
+            if (id != null) {
+                runner.subagents.stopAll(id)
+                runner.cancelAndWait(id)
+                chats.deleteForever(setOf(id))
+            }
+            attachments.delete(unsent)
+        }
     }
 
     private data class PendingAttachments(val items: List<Attachment> = emptyList(), val importing: Int = 0)
 
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L
+        const val AFTER_EDIT = "after-edit"
     }
 }

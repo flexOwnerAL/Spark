@@ -1,10 +1,10 @@
 package dev.omma.md3agent.tools.files
 
 import dev.omma.md3agent.data.attachments.AttachmentStore
-import dev.omma.md3agent.data.changes.ChangeSource
-import dev.omma.md3agent.data.changes.FileHistory
 import dev.omma.md3agent.data.attachments.ByteSize
 import dev.omma.md3agent.data.attachments.TextFormats
+import dev.omma.md3agent.data.changes.ChangeSource
+import dev.omma.md3agent.data.changes.FileHistory
 import dev.omma.md3agent.data.settings.FileScope
 import dev.omma.md3agent.data.settings.ToolPermission
 import dev.omma.md3agent.data.settings.ToolSettings
@@ -31,8 +31,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+internal fun changeSource(context: ToolContext): ChangeSource? = context.callId?.let { context.changeOwner ?: ChangeSource(context.chatId, it) }
+
+internal suspend fun FileHistory?.record(source: ChangeSource?, file: File, scope: FileScope, change: suspend () -> Unit) {
+    if (this == null) change() else recording(source, file, scope, change)
+}
+
 internal fun fileScopeNote(files: DeviceFiles, settings: ToolSettings): String {
-    val base = "File tools (${ListFilesTool.NAME}, ${ReadFileTool.NAME}, ${WriteFileTool.NAME}, ${SendFilesTool.NAME}) take absolute paths; " +
+    val base = "File tools (${ListFilesTool.NAME}, ${ReadFileTool.NAME}, ${WriteFileTool.NAME}, ${EditFileTool.NAME}, ${SendFilesTool.NAME}) take absolute paths; " +
         "relative paths resolve inside the app workspace ${files.workspace.path}. Files the user attached to the chat live in ${files.attachments.path} and are readable. " +
         "The user's own folder from the Files tab is ${files.uploads.path}, readable as well."
     val reach = when (settings.access.files) {
@@ -40,7 +46,7 @@ internal fun fileScopeNote(files: DeviceFiles, settings: ToolSettings): String {
         FileScope.SHARED_STORAGE -> "The phone's shared storage ${files.sharedStoragePath} (Download, DCIM, Pictures, Documents and so on) is reachable too, without root."
         FileScope.ROOT -> "Any path on the device is reachable through root."
     }
-    return "$base $reach"
+    return "$base $reach To change part of an existing file use ${EditFileTool.NAME} instead of rewriting it with ${WriteFileTool.NAME}."
 }
 
 class ListFilesTool(private val files: DeviceFiles) : Tool {
@@ -148,24 +154,18 @@ class WriteFileTool(private val files: DeviceFiles, private val history: FileHis
 
     override fun promptNote(settings: ToolSettings) = fileScopeNote(files, settings)
 
-    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =
-        execute(arguments, settings, ToolContext(chatId = ""))
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome = write(arguments, settings, null)
 
-    override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome {
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome =
+        write(arguments, settings, changeSource(context))
+
+    private suspend fun write(arguments: JsonObject, settings: ToolSettings, source: ChangeSource?): ToolOutcome {
         val file = files.resolve(arguments.requireString("path"))
         val content = (arguments["content"] as? JsonPrimitive)?.contentOrNull
             ?: throw ToolArgumentException("A string parameter 'content' is required")
         val append = arguments.optionalBoolean("append") ?: false
         val bytes = content.encodeToByteArray()
-        // Recorded for the chat's file-change history / rollback. The tool
-        // context carries no tool-call id, so each write gets its own.
-        val source = history?.takeIf { context.chatId.isNotEmpty() }
-            ?.let { ChangeSource(context.chatId, java.util.UUID.randomUUID().toString()) }
-        if (history != null && source != null) {
-            history.recording(source, file, settings.access.files) { files.write(file, settings.access.files, bytes, append) }
-        } else {
-            files.write(file, settings.access.files, bytes, append)
-        }
+        history.record(source, file, settings.access.files) { files.write(file, settings.access.files, bytes, append) }
         val verb = if (append) "Appended" else "Wrote"
         return ToolOutcome("$verb ${ByteSize.describe(bytes.size.toLong())} to ${file.path}")
     }

@@ -2,23 +2,23 @@ package dev.omma.md3agent.feature.onboarding
 
 import dev.omma.md3agent.data.settings.ModePreset
 
-enum class OnboardingStep(val calm: Boolean) {
-    WELCOME(calm = false),
-    LANGUAGE(calm = true),
-    THEME(calm = true),
-    ABOUT(calm = true),
-    GOALS(calm = true),
-    EXPERIENCE(calm = true),
-    PLACES(calm = true),
-    MODE(calm = true),
-    AGENTS(calm = false),
-    ABILITIES(calm = true),
-    PROVIDER(calm = true),
-    ASSISTANT(calm = true),
-    PERMISSIONS(calm = true),
-    FIRST_AGENT(calm = true),
-    CONTROL(calm = true),
-    DONE(calm = true),
+enum class OnboardingStep {
+    WELCOME,
+    LANGUAGE,
+    THEME,
+    ABOUT,
+    GOALS,
+    EXPERIENCE,
+    PLACES,
+    MODE,
+    AGENTS,
+    ABILITIES,
+    PROVIDER,
+    ASSISTANT,
+    PERMISSIONS,
+    FIRST_AGENT,
+    CONTROL,
+    DONE,
 }
 
 data class FlowFacts(

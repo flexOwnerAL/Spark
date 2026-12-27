@@ -16,5 +16,28 @@ object SearchPresets {
         ),
     )
 
-    val all = listOf(EXA)
+    val KEENABLE = SearchPreset(
+        name = "Keenable",
+        template = CustomSearch(
+            url = "https://api.keenable.ai/v1/search/public",
+            method = SearchMethod.POST,
+            headers = listOf(HeaderEntry("X-Keenable-Title", "MD3 Agent")),
+            body = """{"query": "${CustomSearch.QUERY_PLACEHOLDER}", "max_results": ${CustomSearch.COUNT_PLACEHOLDER}}""",
+            snippetFields = "snippet,description",
+        ),
+    )
+
+    val FIRECRAWL = SearchPreset(
+        name = "Firecrawl",
+        template = CustomSearch(
+            url = "https://api.firecrawl.dev/v2/search",
+            method = SearchMethod.POST,
+            headers = listOf(HeaderEntry("Authorization", "Bearer ${CustomSearch.KEY_PLACEHOLDER}")),
+            body = """{"query": "${CustomSearch.QUERY_PLACEHOLDER}", "limit": ${CustomSearch.COUNT_PLACEHOLDER}}""",
+            resultsPath = "data.web",
+            snippetFields = "description",
+        ),
+    )
+
+    val all = listOf(EXA, KEENABLE, FIRECRAWL)
 }

@@ -22,7 +22,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,18 +44,18 @@ import com.composables.icons.materialsymbols.rounded.History
 import com.composables.icons.materialsymbols.rounded.More_vert
 import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Smart_toy
+import com.composables.icons.materialsymbols.rounded.Workspaces
+import com.composables.icons.materialsymbols.rounded.Visibility_off
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.chat.ChatLook
 import dev.omma.md3agent.data.settings.ChatHeaderStyle
 import dev.omma.md3agent.data.settings.ContextDisplay
 import dev.omma.md3agent.data.settings.HeaderBackground
 import dev.omma.md3agent.data.settings.HeaderPart
-import dev.omma.md3agent.data.settings.HeaderTitleAlignment
 import dev.omma.md3agent.feature.home.DeleteChatsDialog
 import dev.omma.md3agent.feature.home.NameDialog
 import dev.omma.md3agent.feature.models.label
 import dev.omma.md3agent.ui.components.BackButton
-import dev.omma.md3agent.ui.haptics.clickHaptics
 
 private enum class ChatDialog { RENAME, DELETE, LOOK }
 
@@ -70,6 +69,9 @@ class ChatMenuActions(
     val search: () -> Unit = {},
     val togglePin: () -> Unit = {},
     val fileChanges: () -> Unit = {},
+    val toggleIncognito: (() -> Unit)? = null,
+    val subagents: List<SubagentUi> = emptyList(),
+    val openSubagents: () -> Unit = {},
 ) {
     companion object {
         val None = ChatMenuActions({}, {}, {}, {}, {}, {})
@@ -91,6 +93,9 @@ fun ChatTopBar(
     onTogglePin: () -> Unit = {},
     onFileChanges: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onToggleIncognito: (() -> Unit)? = null,
+    subagents: List<SubagentUi> = emptyList(),
+    onOpenSubagents: () -> Unit = {},
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
     val actions = ChatMenuActions(
@@ -103,6 +108,9 @@ fun ChatTopBar(
         search = onSearch,
         togglePin = onTogglePin,
         fileChanges = onFileChanges,
+        toggleIncognito = onToggleIncognito,
+        subagents = subagents,
+        openSubagents = onOpenSubagents,
     )
     ChatHeaderBar(
         title = title,
@@ -183,9 +191,9 @@ internal fun ClassicChatBar(
         scrolledContainerColor = container,
     )
     val titleContent: @Composable () -> Unit = {
-        // Start alignment uses the plain TopAppBar below (title at the
-        // edge); only CENTER gets CenterAlignedTopAppBar. The layout
-        // editor's title shift applies either way.
+        // Title centred, model smaller under it, back left, menu right —
+        // in the classic bar too; the stored alignment setting and the
+        // layout editor's title shift do not pull it to the edge.
         Box(Modifier.fillMaxWidth().titleOffset(state)) {
             if (state.isStarted) {
                 StartedChatTitle(title, state, actions)
@@ -210,8 +218,20 @@ internal fun ClassicChatBar(
             }
             if (options.showMenuButton) ChatMenu(state, actions)
         }
-        // New chat: no right-hand model chip — it sits next to the title
-        // (HeaderTitleModelRow), at the edge the alignment setting picks.
+        // New chat: no right-hand model chip — it sits centred under
+        // the title (HeaderTitleModelRow). The right slot carries the
+        // incognito toggle instead of the (started-only) menu.
+        if (!state.isStarted) {
+            actions.toggleIncognito?.let { toggle ->
+                IconButton(onClick = toggle, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                    Icon(
+                        MaterialSymbols.Rounded.Visibility_off,
+                        contentDescription = stringResource(R.string.incognito_toggle),
+                        tint = if (state.incognito) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
     val order = state.layout.normalizedOrder()
     if (order != DEFAULT_HEADER_ORDER) {
@@ -234,54 +254,33 @@ internal fun ClassicChatBar(
                     HeaderPart.MENU -> Row(verticalAlignment = Alignment.CenterVertically) { actionsContent() }
                     HeaderPart.TITLE -> Box(
                         Modifier.weight(1f),
-                        contentAlignment = if (options.titleAlignment == HeaderTitleAlignment.CENTER) {
-                            Alignment.Center
-                        } else {
-                            Alignment.CenterStart
-                        },
+                        contentAlignment = Alignment.Center,
                     ) { titleContent() }
                 }
             }
         }
         return
     }
-    if (options.titleAlignment == HeaderTitleAlignment.CENTER) {
-        CenterAlignedTopAppBar(
-            title = titleContent,
-            navigationIcon = navigation,
-            actions = actionsContent,
-            windowInsets = windowInsets,
-            colors = barColors,
-            modifier = barModifier,
-        )
-    } else {
-        TopAppBar(
-            title = titleContent,
-            navigationIcon = navigation,
-            actions = actionsContent,
-            windowInsets = windowInsets,
-            colors = barColors,
-            modifier = barModifier,
-        )
-    }
+    CenterAlignedTopAppBar(
+        title = titleContent,
+        navigationIcon = navigation,
+        actions = actionsContent,
+        windowInsets = windowInsets,
+        colors = barColors,
+        modifier = barModifier,
+    )
 }
 
 @Composable
 private fun StartedChatTitle(title: String, state: ChatUiState, actions: ChatMenuActions) {
-    val options = state.headerOptions
     // No chat avatar icon in the header (it ate title width); the menu
-    // button on the right is the only trailing control.
+    // button on the right is the only trailing control. Title centred,
+    // model smaller under it; the meter stays a pill in the actions row.
     Column(
         Modifier.fillMaxWidth(),
-        horizontalAlignment = if (state.titleCentered()) Alignment.CenterHorizontally else Alignment.Start,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
-        if (options.showAgent || options.showProject) {
-            // The model is in the title row above; classic shows the
-            // meter as a pill in the actions row, so the subtitle line
-            // repeats neither.
-            HeaderSubtitleLine(state, actions, includeContext = false, includeModel = false)
-        }
+        HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth(), subtitleContext = false)
     }
 }
 
@@ -299,7 +298,7 @@ private fun ChatMenu(state: ChatUiState, actions: ChatMenuActions) {
                 Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.clickHaptics()) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier) {
             ChatMenuItems(state, actions) { open = false }
         }
     }
@@ -353,6 +352,18 @@ internal fun ColumnScope.ChatMenuItems(state: ChatUiState, actions: ChatMenuActi
         leadingIcon = { Icon(MaterialSymbols.Rounded.Auto_awesome, contentDescription = null) },
         onClick = { dismiss(); actions.jailbreak() },
      modifier = Modifier.morphPress(restRadius = 12.dp, pressedRadius = 4.dp, pressedScale = 0.95f),)
+    if (actions.subagents.isNotEmpty()) {
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text(stringResource(R.string.subagents_title))
+                    Text(actions.subagents.countText(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            },
+            leadingIcon = { Icon(MaterialSymbols.Rounded.Workspaces, contentDescription = null) },
+            onClick = { dismiss(); actions.openSubagents() },
+         modifier = Modifier.morphPress(restRadius = 12.dp, pressedRadius = 4.dp, pressedScale = 0.95f),)
+    }
     DropdownMenuItem(
         text = { Text(stringResource(R.string.home_rename)) },
         leadingIcon = { Icon(MaterialSymbols.Rounded.Edit, contentDescription = null) },

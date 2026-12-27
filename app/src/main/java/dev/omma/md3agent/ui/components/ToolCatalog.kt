@@ -4,6 +4,10 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Manage_search
+import com.composables.icons.materialsymbols.rounded.Stop_circle
+import com.composables.icons.materialsymbols.rounded.Workspaces
+import com.composables.icons.materialsymbols.rounded.Smart_toy
+import com.composables.icons.materialsymbols.rounded.Checklist
 import com.composables.icons.materialsymbols.rounded.Bookmark_remove
 import com.composables.icons.materialsymbols.rounded.Edit_note
 import com.composables.icons.materialsymbols.rounded.Bookmark_add
@@ -119,10 +123,19 @@ import dev.omma.md3agent.tools.utility.AirQualityTool
 import dev.omma.md3agent.tools.utility.BookSearchTool
 import dev.omma.md3agent.tools.utility.PackageLookupTool
 import dev.omma.md3agent.plugins.PluginTool
+import dev.omma.md3agent.tools.TodoWriteTool
+import dev.omma.md3agent.tools.files.EditFileTool
+import dev.omma.md3agent.tools.system.StopCommandTool
+import dev.omma.md3agent.tools.UseSkillTool
+import dev.omma.md3agent.tools.agents.CheckSubagentsTool
+import dev.omma.md3agent.tools.agents.RunSubagentTool
+import dev.omma.md3agent.tools.agents.RunSwarmTool
+import dev.omma.md3agent.tools.agents.StopSubagentTool
 import dev.omma.md3agent.ui.text.UiText
 
 enum class ToolCategory(@StringRes val title: Int) {
     ASSISTANT(R.string.tools_category_assistant),
+    SUBAGENTS(R.string.subagents_title),
     MEMORY(R.string.tools_category_memory),
     CHATS(R.string.tools_category_chats),
     WEB(R.string.tools_category_web),
@@ -148,7 +161,13 @@ data class ToolInfo(val icon: ImageVector, val title: UiText, val summary: UiTex
 
 object ToolCatalog {
     private val known = mapOf(
+        UseSkillTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Menu_book, R.string.tools_use_skill_title, R.string.tools_use_skill_summary),
+        TodoWriteTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Checklist, R.string.tools_todo_title, R.string.tools_todo_summary),
         AskUserTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Quiz, R.string.tools_ask_user_title, R.string.tools_ask_user_summary),
+        RunSubagentTool.NAME to known(ToolCategory.SUBAGENTS, MaterialSymbols.Rounded.Smart_toy, R.string.tools_run_subagent_title, R.string.tools_run_subagent_summary),
+        RunSwarmTool.NAME to known(ToolCategory.SUBAGENTS, MaterialSymbols.Rounded.Workspaces, R.string.tools_run_swarm_title, R.string.tools_run_swarm_summary),
+        CheckSubagentsTool.NAME to known(ToolCategory.SUBAGENTS, MaterialSymbols.Rounded.Checklist, R.string.tools_check_subagents_title, R.string.tools_check_subagents_summary),
+        StopSubagentTool.NAME to known(ToolCategory.SUBAGENTS, MaterialSymbols.Rounded.Stop_circle, R.string.tools_stop_subagent_title, R.string.tools_stop_subagent_summary),
         MemorySaveTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_add, R.string.tools_memory_save_title, R.string.tools_memory_save_summary),
         MemoryUpdateTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Edit_note, R.string.tools_memory_update_title, R.string.tools_memory_update_summary),
         MemoryDeleteTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_remove, R.string.tools_memory_delete_title, R.string.tools_memory_delete_summary),
@@ -169,10 +188,12 @@ object ToolCatalog {
         PhoneActionTool.NAME to known(ToolCategory.PHONE, MaterialSymbols.Rounded.Touch_app, R.string.tools_phone_action_title, R.string.tools_phone_action_summary),
         PhoneHandoffTool.NAME to known(ToolCategory.PHONE, MaterialSymbols.Rounded.Front_hand, R.string.tools_phone_handoff_title, R.string.tools_phone_handoff_summary),
         RunCommandTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Terminal, R.string.tools_run_command_title, R.string.tools_run_command_summary),
+        StopCommandTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Stop_circle, R.string.tools_stop_command_title, R.string.tools_stop_command_summary),
         RunPythonTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Code, R.string.tools_run_python_title, R.string.tools_run_python_summary),
         ListFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Folder_open, R.string.tools_list_files_title, R.string.tools_list_files_summary),
         ReadFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Description, R.string.tools_read_file_title, R.string.tools_read_file_summary),
         WriteFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_document, R.string.tools_write_file_title, R.string.tools_write_file_summary),
+        EditFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_note, R.string.tools_edit_file_title, R.string.tools_edit_file_summary),
         SendFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Perm_media, R.string.tools_send_files_title, R.string.tools_send_files_summary),
         SetReminderTool.NAME to known(ToolCategory.TIME, MaterialSymbols.Rounded.Notification_add, R.string.tools_set_reminder_title, R.string.tools_set_reminder_summary),
         ListRemindersTool.NAME to known(ToolCategory.TIME, MaterialSymbols.Rounded.Event_upcoming, R.string.tools_list_reminders_title, R.string.tools_list_reminders_summary),

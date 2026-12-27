@@ -15,6 +15,9 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
 
 interface ToolSource {
@@ -40,7 +43,7 @@ class ToolRegistry(private val builtIn: List<Tool>, private val sources: List<To
 
     val all: List<Tool> get() = builtIn + connected().filter { it.spec.name !in builtInByName }
 
-    fun specs(settings: ToolSettings): List<ToolSpec> = all.filter { permission(it, settings) != ToolPermission.OFF }.map { it.spec }
+    fun specs(settings: ToolSettings): List<ToolSpec> = all.filter { permission(it, settings) != ToolPermission.OFF }.map { it.spec(settings) }
 
     fun permission(tool: Tool, settings: ToolSettings): ToolPermission = settings.permission(tool.spec.name, tool.defaultPermission)
 
@@ -116,4 +119,25 @@ class ToolRegistry(private val builtIn: List<Tool>, private val sources: List<To
         const val MS_PER_SECOND = 1_000L
         const val ARGUMENT_PREVIEW_CHARS = 200
     }
+}
+
+/** Hard cap on one tool result, so a single call cannot flood the context. */
+private const val MAX_TOOL_RESULT_CHARS = 20_000
+
+/**
+ * Truncates an oversized tool result (ToolOutcome.capped did not survive
+ * the upstream merge). Attachments and error/denied flags are kept; the
+ * marker tells the model the output was cut and by how much.
+ */
+fun ToolOutcome.capped(maxChars: Int = MAX_TOOL_RESULT_CHARS): ToolOutcome =
+    if (content.length <= maxChars) {
+        this
+    } else {
+        copy(content = content.take(maxChars) + "\n…[output truncated at $maxChars of ${content.length} characters]")
+    }
+
+/** JSON-schema number property; sibling of stringProperty/integerProperty in Tool.kt. */
+fun JsonObjectBuilder.numberProperty(name: String, description: String) = putJsonObject(name) {
+    put("type", "number")
+    put("description", description)
 }

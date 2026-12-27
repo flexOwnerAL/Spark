@@ -1,7 +1,10 @@
 package dev.omma.md3agent.feature.chat
 
 import android.Manifest
+import dev.omma.md3agent.feature.phoneuse.OwnScreenPill
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListState
@@ -16,6 +19,8 @@ import androidx.compose.foundation.layout.Arrangement
 import dev.omma.md3agent.feature.models.ModelPickerSheet
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,7 +32,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement as RowArrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -37,6 +49,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,6 +86,7 @@ import dev.omma.md3agent.R
 import dev.omma.md3agent.assistant.AttachMenuLayer
 import dev.omma.md3agent.assistant.AttachMenuState
 import dev.omma.md3agent.assistant.AttachPage
+import dev.omma.md3agent.data.files.LibraryLocation
 import dev.omma.md3agent.data.settings.AttachMenuStyle
 import dev.omma.md3agent.data.settings.ChatAppearance
 import dev.omma.md3agent.data.settings.ChatHeaderStyle
@@ -98,9 +112,37 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit, focusMessageId: String? = null) {
-    val viewModel = appViewModel(key = "chat-$chatId") { ChatViewModel(chatId, focusMessageId, it.chats, it.conversations, it.attachments, it.approvals, it.prompts, it.settings, it.modelCatalog, it.applicationScope, it::newSpeechSynthesizer) }
+fun ChatScreen(
+    chatId: String?,
+    onBack: () -> Unit,
+    onOpenChat: (String) -> Unit,
+    onOpenFolder: (LibraryLocation) -> Unit = {},
+    onOpenSubagent: (chatId: String, incognito: Boolean) -> Unit = { _, _ -> },
+    onOpenScreens: (familyId: String, selected: String?, incognito: Boolean) -> Unit = { _, _, _ -> },
+    focusMessageId: String? = null,
+) {
+    var incognito by rememberSaveable { mutableStateOf(false) }
+    val viewModel = appViewModel(key = "chat-$chatId-$incognito") { container ->
+        val space = container.chatSpace(incognito)
+        ChatViewModel(
+            chatId, focusMessageId, space.chats, space.runner, space.attachments, container.approvals, container.prompts, container.settings,
+            container.modelCatalog, container.applicationScope, container::newSpeechSynthesizer, incognito = incognito,
+            history = container.fileHistory, rollback = container.changeRollback,
+        )
+    }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    if (chatId != null && state.parentChatId != null) {
+        SubagentScreen(chatId, incognito, onBack, onOpenChat, onOpenFolder, onOpenScreen = { family, id -> onOpenScreens(family, id, incognito) })
+        return
+    }
+    val subagents by viewModel.subagents.collectAsStateWithLifecycle()
+    val screenContext = LocalContext.current
+    val phoneScreens = remember(screenContext) { (screenContext.applicationContext as App).container.phoneControl.screens }
+    val openScreens by phoneScreens.open.collectAsStateWithLifecycle()
+    val lastFrames by phoneScreens.lastFrames.collectAsStateWithLifecycle()
+    val mainScreen = if (state.chatId in openScreens) 1 else 0
+    val showScreen: (String?) -> Unit = { selected -> state.chatId?.let { onOpenScreens(it, selected, state.incognito) } }
+    var openedSubagents by rememberSaveable { mutableStateOf<String?>(null) }
     val error by viewModel.errors.collectAsStateWithLifecycle()
     val speechError by viewModel.speechError.collectAsStateWithLifecycle()
     val speakingId by viewModel.speakingId.collectAsStateWithLifecycle()
@@ -160,6 +202,22 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
     LaunchedEffect(hasMessages) {
         if (chatId == null && hasMessages && showAgentAvatar && !knockout.isPlaying) handoff.play()
     }
+    val subagentGroups = remember(state.messages, subagents) { SubagentList.groups(state.messages, subagents) }
+    val currentSubagents = remember(state.messages, subagents) { SubagentList.current(state.messages, subagents) }
+    val dockedSubagents = when (val group = openedSubagents) {
+        null, CURRENT_SUBAGENTS -> currentSubagents
+        ALL_SUBAGENTS -> subagents.asReversed()
+        else -> subagentGroups[group].orEmpty()
+    }
+    if (dockedSubagents.isEmpty()) openedSubagents = null
+    val openSubagent = { id: String -> onOpenSubagent(id, state.incognito) }
+    val subagentLinks = remember(subagentGroups, subagents) {
+        SubagentLinks(
+            groups = subagentGroups,
+            onOpenGroup = { replyId -> subagentGroups[replyId].orEmpty().let { group -> if (group.size == 1) openSubagent(group.single().id) else openedSubagents = replyId } },
+        )
+    }
+    BackHandler(enabled = openedSubagents != null) { openedSubagents = null }
     val pickAttachment = rememberAttachPicker(viewModel::attach)
     val composerFocus = remember { FocusRequester() }
     LaunchedEffect(editingId) {
@@ -201,7 +259,20 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
         if (attachMenu.isOpen) attachMenu.slide.release()
     }
     BackHandler(enabled = editingId != null && !attachMenu.isOpen) { finishEdit() }
-    val dictationModel = appViewModel(key = "dictation-$chatId") { DictationViewModel(it.newVoiceRecorder(), it.transcriptions, it.settings, it.newSystemSpeechRecognizer()) }
+    var confirmingLeave by rememberSaveable { mutableStateOf(false) }
+    val needsLeaveConfirmation = state.incognito && hasMessages
+    val leave = { if (needsLeaveConfirmation) confirmingLeave = true else onBack() }
+    BackHandler(enabled = needsLeaveConfirmation && editingId == null && !attachMenu.isOpen) { confirmingLeave = true }
+    if (confirmingLeave) {
+        IncognitoLeaveDialogNoHaptics(onConfirm = { confirmingLeave = false; onBack() }, onDismiss = { confirmingLeave = false })
+    }
+    val activity = LocalActivity.current
+    val screenProtected = state.incognito && state.blockScreenshots
+    DisposableEffect(screenProtected) {
+        if (screenProtected) activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (screenProtected) activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    val dictationModel = appViewModel(key = "dictation-$chatId") { DictationViewModel(it.newVoiceRecorder(), it.transcriptions, it.settings, it.localSpeech) }
     val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) dictationModel.start() else dictationModel.fail(UiText.Resource(R.string.dictation_error_microphone_denied))
     }
@@ -265,16 +336,19 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                     if (state.isSettingsLoaded) ChatTopBar(
                         title = state.title.asString(),
                         state = state,
-                        onBack = onBack,
+                        onBack = leave,
                         onPickModel = { pickingModel = true },
                         onOpenContext = { showingContext = true },
                         onJailbreak = { jailbreaking = true },
                         onRename = viewModel::rename,
-                        onDelete = { viewModel.delete(); onBack() },
+                        onDelete = { if (state.incognito) onBack() else { viewModel.delete(); onBack() } },
                         onLookChange = viewModel::setLook,
                         onSearch = { searching = true },
                         onTogglePin = viewModel::togglePin,
                         onFileChanges = { showingChanges = true },
+                        onToggleIncognito = { incognito = !incognito }.takeIf { chatId == null && !state.isStarted },
+                        subagents = subagents,
+                        onOpenSubagents = { openedSubagents = ALL_SUBAGENTS },
                         modifier = barModifier.graphicsLayer {
                             scaleX = state.layout.headerScale; scaleY = state.layout.headerScale
                             translationX = state.layout.headerOffsetXDp.dp.toPx()
@@ -309,7 +383,7 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                 onToggleSpeech = viewModel::toggleSpeech,
                                 onSend = viewModel::send,
                                 onApproval = viewModel::respondToApproval,
-                                bottomPadding = composerHeight + COMPOSER_GAP,
+                                bottomPadding = composerHeight + COMPOSER_GAP + if (currentSubagents.isEmpty() && mainScreen == 0) 0.dp else PILL_HEIGHT + DOCK_GAP,
                                 topPadding = headerClearance,
                                 scrollButtonPadding = composerHeight,
                                 focusItemId = state.focusItemId,
@@ -318,7 +392,9 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                 sendEntrance = sendEntrance,
                                 onEdit = startEdit.takeUnless { state.isStreaming },
                                 onSelectVersion = selectVersion.takeUnless { state.isStreaming },
-                                onFork = { reply -> viewModel.fork(reply, forkTitle, onOpenChat) },
+                                onFork = { reply: ChatItem.Reply -> viewModel.fork(reply, forkTitle, onOpenChat) }.takeUnless { state.incognito },
+                                canSpeak = state.canSpeak,
+                                subagents = subagentLinks,
                                 onDeleteMessage = viewModel::deleteMessage.takeUnless { state.isStreaming },
                                 highlightItemId = searchMatches.getOrNull(searchCurrent),
                                 scrollRequest = searchMatches.getOrNull(searchCurrent)?.let { it to searchNonce },
@@ -375,6 +451,9 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                             PromptPanel(asked, onAnswer = { viewModel.answerPrompt(asked, it) }, modifier = composerModifier)
                         } else {
                             Column(composerModifier) {
+                                subagents.firstOrNull { it.approval != null }?.let { asking ->
+                                    ApprovalCard(asking.approval!!, onDecision = { viewModel.respondToSubagent(asking, it) }, Modifier.padding(bottom = 8.dp), askedBy = asking.title)
+                                }
                                 if (editingId != null) EditBanner(onCancel = finishEdit)
                                 ChatInput(
                                     text = input,
@@ -406,6 +485,23 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                     onLetterTyped = typingAttention::onLetter,
                                 )
                             }
+                            if (openedSubagents != null) {
+                                Box(Modifier.fillMaxSize().padding(bottom = composerHeight).pointerInput(Unit) { detectTapGestures { openedSubagents = null } })
+                            }
+                            FloatingSubagents(
+                                subagents = dockedSubagents,
+                                expanded = openedSubagents != null,
+                                onExpand = { openedSubagents = CURRENT_SUBAGENTS },
+                                actions = SubagentActions(onOpen = openSubagent, onStop = viewModel::stopSubagent, onStopAll = viewModel::stopSubagents, screens = openScreens, lastFrames = lastFrames, onShowScreen = showScreen),
+                                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = composerHeight + DOCK_GAP),
+                            )
+                            if (dockedSubagents.isEmpty()) {
+                                OwnScreenPill(
+                                    count = mainScreen,
+                                    onClick = { showScreen(state.chatId) },
+                                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = composerHeight + DOCK_GAP),
+                                )
+                            }
                         }
                         if (overlayHeader) topBar(Modifier.align(Alignment.TopCenter))
                     }
@@ -434,8 +530,8 @@ fun MessageList(
     typing: TypingStyle,
     speakingId: String?,
     appearance: ChatAppearance = ChatAppearance(),
-    onRegenerate: (ChatItem.Reply) -> Unit,
-    onContinue: () -> Unit,
+    onRegenerate: ((ChatItem.Reply) -> Unit)?,
+    onContinue: (() -> Unit)?,
     onToggleSpeech: (ChatItem.Reply) -> Unit,
     onSend: (String) -> Unit,
     onApproval: (ToolCallUi, ApprovalDecision) -> Unit,
@@ -457,6 +553,11 @@ fun MessageList(
     scrollRequest: Pair<String, Int>? = null,
     /** Resets the pagination window when the chat changes. */
     windowKey: String? = null,
+    onLoadEarlier: (() -> Unit)? = null,
+    canSpeak: Boolean = true,
+    sendSignal: Int = 0,
+    subagents: SubagentLinks? = null,
+    userHeader: (@Composable () -> Unit)? = null,
 ) {
     val handoffTargetId = if (avatarHandoff?.isActive == true) messages.firstOrNull { it is ChatItem.Reply }?.id else null
     val newestId = messages.lastOrNull()?.id
@@ -573,7 +674,10 @@ fun MessageList(
                 val currentCallbacks by rememberUpdatedState(
                     ItemCallbacks(onRegenerate, onToggleSpeech, onFork, onDeleteMessage, onSelectVersion),
                 )
-                val regenerate = remember(item.id) { { (currentItem as? ChatItem.Reply)?.let(currentCallbacks.onRegenerate); Unit } }
+                val regenerate = remember(item.id, onRegenerate == null) {
+                    if (onRegenerate == null) null
+                    else ({ (currentItem as? ChatItem.Reply)?.let { currentCallbacks.onRegenerate?.invoke(it) }; Unit })
+                }
                 val toggleSpeech = remember(item.id) { { (currentItem as? ChatItem.Reply)?.let(currentCallbacks.onToggleSpeech); Unit } }
                 val fork = remember(item.id) {
                     if (onFork == null) null else ({ (currentItem as? ChatItem.Reply)?.let { currentCallbacks.onFork?.invoke(it) }; Unit })
@@ -593,18 +697,26 @@ fun MessageList(
                     }
                 }
                 when (item) {
-                    is ChatItem.User -> UserMessage(
+                    is ChatItem.User -> if (userHeader != null) {
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            userHeader()
+                            UserMessage(item)
+                        }
+                    } else UserMessage(
                         item,
                         Modifier.sentEntrance(sendEntrance, item.id == newestUserId, item.id),
                         onEdit = onEdit,
                         onSelectVersion = selectVersion,
                         onDelete = deleteItem,
                     )
+                    is ChatItem.SubagentNotice -> SubagentNoticeRow(item, subagents, Modifier)
+                    is ChatItem.LoadEarlier -> LoadEarlierRow(onClick = { onLoadEarlier?.invoke() }, modifier = Modifier)
                     is ChatItem.Reply -> AssistantReply(
                         item,
                         showUsage = showUsage,
                         typing = typing,
                         isSpeaking = item.id == speakingId,
+                        canSpeak = canSpeak,
                         onRegenerate = regenerate,
                         onContinue = onContinue,
                         onToggleSpeech = toggleSpeech,
@@ -614,6 +726,8 @@ fun MessageList(
                         avatarHandoff = avatarHandoff.takeIf { item.id == handoffTargetId },
                         onFork = fork,
                         onDelete = deleteItem,
+                        subagents = subagents?.groups?.get(item.id).orEmpty(),
+                        onOpenSubagents = { subagents?.onOpenGroup?.invoke(item.id) },
                     )
                 }
                 }
@@ -670,13 +784,41 @@ fun EmptyConversation(
     }
 }
 
+private const val CURRENT_SUBAGENTS = "current"
+private const val ALL_SUBAGENTS = "all"
+private val DOCK_GAP = 4.dp
+
 private class VersionJump(val targetId: String, val offset: Int)
 
 private fun LazyListState.versionJump(from: String, target: String): VersionJump? =
     layoutInfo.visibleItemsInfo.firstOrNull { it.key == from }?.let { VersionJump(target, it.offset) }
 
 private fun DictationControls.listeningLevel(): Float? =
-    (state as? DictationState.Recording)?.let { it.levels.lastOrNull() ?: 0f }
+    if (state is DictationState.Recording) levels.value.lastOrNull() ?: 0f else null
+
+@Composable
+private fun ListeningConversation(
+    dictation: DictationControls,
+    modifier: Modifier = Modifier,
+    interactive: Boolean,
+    typing: TypingAttention? = null,
+    knockout: KnockoutStage? = null,
+    handoff: AvatarHandoff? = null,
+) {
+    val listeningLevel = if (dictation.state is DictationState.Recording) {
+        dictation.levels.value.lastOrNull() ?: 0f
+    } else {
+        null
+    }
+    EmptyConversation(
+        modifier = modifier,
+        interactive = interactive,
+        typing = typing,
+        listeningLevel = listeningLevel,
+        knockout = knockout,
+        handoff = handoff,
+    )
+}
 
 /**
  * Backdrop for the composer: instead of an opaque surface rectangle (which
@@ -717,7 +859,7 @@ private const val WINDOW_PREFETCH = 12
 private const val SEARCH_HIGHLIGHT_ALPHA = 0.55f
 
 private class ItemCallbacks(
-    val onRegenerate: (ChatItem.Reply) -> Unit,
+    val onRegenerate: ((ChatItem.Reply) -> Unit)?,
     val onToggleSpeech: (ChatItem.Reply) -> Unit,
     val onFork: ((ChatItem.Reply) -> Unit)?,
     val onDeleteMessage: ((ChatItem) -> Unit)?,
@@ -733,3 +875,33 @@ private val GREETING_MARGIN = 32.dp
 private const val COMPOSER_OBSTACLE = "composer"
 
 private val ComposerClearance = 104.dp
+
+/** Upstream incognito leave confirmation, without click haptics (Эми: no vibration). */
+@Composable
+private fun IncognitoLeaveDialogNoHaptics(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.incognito_leave_title)) },
+        text = { Text(stringResource(R.string.incognito_leave_body)) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.incognito_leave_confirm), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.home_delete_chat_cancel)) } },
+    )
+}
+
+@Composable
+private fun LoadEarlierRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = RowArrangement.spacedBy(10.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(onClick = onClick),
+    ) {
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        Text(stringResource(R.string.chat_load_earlier), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
+        HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}

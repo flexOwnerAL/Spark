@@ -7,15 +7,17 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 @Entity(
     tableName = "chats",
-    indices = [Index("updatedAt"), Index("folderId"), Index("projectId"), Index("pinnedAt")],
+    indices = [Index("updatedAt"), Index("folderId"), Index("projectId"), Index("pinnedAt"), Index("parentChatId")],
     foreignKeys = [
         ForeignKey(entity = FolderEntity::class, parentColumns = ["id"], childColumns = ["folderId"], onDelete = ForeignKey.SET_NULL),
         ForeignKey(entity = ProjectEntity::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.SET_NULL),
     ],
 )
+@Serializable
 data class ChatEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -36,6 +38,9 @@ data class ChatEntity(
     val projectId: String? = null,
     /** When the chat was pinned to the top of the list; null = not pinned. */
     val pinnedAt: Long? = null,
+    val parentChatId: String? = null,
+    val parentCallId: String? = null,
+    val toolLimits: String? = null,
 )
 
 val ChatEntity.selection: ModelSelection?
@@ -44,6 +49,7 @@ val ChatEntity.selection: ModelSelection?
 enum class TitleSource { FIRST_MESSAGE, GENERATED, USER }
 
 @Entity(tableName = "folders")
+@Serializable
 data class FolderEntity(
     @PrimaryKey val id: String,
     val name: String,
@@ -81,7 +87,7 @@ data class ProjectFileEntity(
     val createdAt: Long,
 )
 
-enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL }
+enum class MessageRole { SYSTEM, USER, ASSISTANT, TOOL, COMPACTION }
 
 enum class MessageStatus { COMPLETE, STREAMING, ERROR, CANCELLED }
 
@@ -97,6 +103,7 @@ enum class MessageStatus { COMPLETE, STREAMING, ERROR, CANCELLED }
     ],
     indices = [Index(value = ["chatId", "createdAt"])],
 )
+@Serializable
 data class MessageEntity(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -122,6 +129,7 @@ data class MessageEntity(
 enum class MemoryTier { INSTANT, LONG_TERM }
 
 @Entity(tableName = "memories", indices = [Index("tier")])
+@Serializable
 data class MemoryEntity(
     @PrimaryKey val id: String,
     val tier: MemoryTier,

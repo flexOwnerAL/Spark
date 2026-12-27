@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -200,8 +201,8 @@ fun AssistantReply(
     showUsage: Boolean,
     typing: TypingStyle,
     isSpeaking: Boolean,
-    onRegenerate: () -> Unit,
-    onContinue: () -> Unit,
+    onRegenerate: (() -> Unit)?,
+    onContinue: (() -> Unit)?,
     onToggleSpeech: () -> Unit,
     onSend: (String) -> Unit,
     onApproval: (ToolCallUi, ApprovalDecision) -> Unit,
@@ -209,6 +210,9 @@ fun AssistantReply(
     avatarHandoff: AvatarHandoff? = null,
     onFork: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    canSpeak: Boolean = true,
+    subagents: List<SubagentUi> = emptyList(),
+    onOpenSubagents: () -> Unit = {},
 ) {
     val appearance = chatAppearance()
     val clipboard = LocalClipboard.current
@@ -265,8 +269,9 @@ fun AssistantReply(
         if (reply.isWaiting && reply.retry == null) ShimmerText(stringResource(R.string.chat_thinking))
         reply.retry?.let { RetryBanner(it) }
         reply.end?.let { end -> ReplyExtras(end, onSend) }
+        if (subagents.isNotEmpty() && !reply.isActive) SubagentTrace(subagents, onOpenSubagents)
         if (appearance.showReplyActions || appearance.showMessageTime) {
-            ReplyFooter(reply, showUsage, isSpeaking, onRegenerate, onToggleSpeech, onFork, onDelete)
+            ReplyFooter(reply, showUsage, isSpeaking, canSpeak, onRegenerate, onToggleSpeech, onFork, onDelete)
         }
     }
 }
@@ -351,7 +356,8 @@ private fun ReplyFooter(
     reply: ChatItem.Reply,
     showUsage: Boolean,
     isSpeaking: Boolean,
-    onRegenerate: () -> Unit,
+    canSpeak: Boolean,
+    onRegenerate: (() -> Unit)?,
     onToggleSpeech: () -> Unit,
     onFork: (() -> Unit)?,
     onDelete: (() -> Unit)? = null,
@@ -360,19 +366,22 @@ private fun ReplyFooter(
     val scope = rememberCoroutineScope()
     val appearance = chatAppearance()
     val end = reply.end
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val hasText = end != null && end.fullText.isNotEmpty()
+    val hasActions = appearance.showReplyActions &&
+        (hasText || isSpeaking || (end != null && end.isLatest && onRegenerate != null))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = if (hasActions) Modifier.offset(x = -(ActionTouchSize - ActionIconSize) / 2) else Modifier) {
         if (appearance.showReplyActions && end != null && end.fullText.isNotEmpty()) {
             ActionIcon(MaterialSymbols.Rounded.Content_copy, stringResource(R.string.chat_copy)) { scope.launch { clipboard.copyText(end.fullText) } }
         }
         if (appearance.showReplyActions && isSpeaking) {
             ActionIcon(MaterialSymbols.Rounded.Stop_circle, stringResource(R.string.chat_stop_speaking), onClick = onToggleSpeech)
-        } else if (appearance.showReplyActions && end != null && end.fullText.isNotEmpty()) {
+        } else if (appearance.showReplyActions && canSpeak && end != null && end.fullText.isNotEmpty()) {
             ActionIcon(MaterialSymbols.Rounded.Volume_up, stringResource(R.string.chat_speak), onClick = onToggleSpeech)
         }
-        if (appearance.showReplyActions && end != null && end.isLatest) {
+        if (appearance.showReplyActions && end != null && end.isLatest && onRegenerate != null) {
             ActionIcon(MaterialSymbols.Rounded.Refresh, stringResource(R.string.chat_regenerate), onClick = onRegenerate)
         }
-        if (appearance.showReplyActions && end != null && onFork != null) {
+        if (appearance.showReplyActions && hasActions && onFork != null) {
             ActionIcon(MaterialSymbols.Rounded.Call_split, stringResource(R.string.chat_fork), onClick = onFork)
         }
         if (appearance.showReplyActions && end != null && onDelete != null) {
@@ -390,7 +399,7 @@ private fun ReplyFooter(
                 meta.joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = if (end == null) 0.dp else 6.dp),
+                modifier = Modifier.padding(start = if (hasActions) 6.dp else 0.dp),
             )
         }
     }

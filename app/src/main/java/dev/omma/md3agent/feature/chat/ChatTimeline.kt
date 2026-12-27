@@ -14,6 +14,7 @@ import dev.omma.md3agent.data.db.MessageStatus
 import dev.omma.md3agent.llm.TokenUsage
 import dev.omma.md3agent.llm.ToolCall
 import dev.omma.md3agent.net.NetworkFailureKind
+import dev.omma.md3agent.subagents.SubagentReport
 import dev.omma.md3agent.tools.ChartSpec
 import dev.omma.md3agent.tools.ReplyUi
 import dev.omma.md3agent.tools.ShowChartTool
@@ -58,6 +59,13 @@ sealed interface ChatItem {
     ) : ChatItem
 
     @Immutable
+    data class SubagentNotice(override val id: String, val title: String, val subagentIds: List<String>, val attachments: List<Attachment> = emptyList()) : ChatItem
+
+    @Immutable
+    data object LoadEarlier : ChatItem {
+        override val id = "load-earlier"
+    }
+
     data class Reply(
         override val id: String,
         val parts: List<ReplyPart>,
@@ -177,16 +185,30 @@ object ChatTimeline {
                 MessageRole.TOOL -> if (pendingRounds.isNotEmpty()) pendingTools += row
                 MessageRole.USER -> {
                     flushReply(isLatest = false)
-                    val version = versions[row.id]
-                    items += if (cache == null) {
-                        ChatItem.User(row.id, row.content, Attachment.decode(row.attachmentsJson), version, row.createdAt)
+                    val reporters = SubagentReport.idsIn(row.contextNote)
+                    if (reporters.isNotEmpty()) {
+                        val attachments = Attachment.decode(row.attachmentsJson)
+                        val earlier = items.lastOrNull() as? ChatItem.SubagentNotice
+                        if (earlier == null) {
+                            items += ChatItem.SubagentNotice(row.id, row.content, reporters, attachments)
+                        } else {
+                            items[items.lastIndex] = earlier.copy(
+                                subagentIds = (earlier.subagentIds + reporters).distinct(),
+                                attachments = earlier.attachments + attachments,
+                            )
+                        }
                     } else {
-                        cache.getOrPutBounded(cache.users, row to version) {
+                        val version = versions[row.id]
+                        items += if (cache == null) {
                             ChatItem.User(row.id, row.content, Attachment.decode(row.attachmentsJson), version, row.createdAt)
+                        } else {
+                            cache.getOrPutBounded(cache.users, row to version) {
+                                ChatItem.User(row.id, row.content, Attachment.decode(row.attachmentsJson), version, row.createdAt)
+                            }
                         }
                     }
                 }
-                MessageRole.SYSTEM -> Unit
+                MessageRole.SYSTEM, MessageRole.COMPACTION -> Unit
             }
         }
         flushReply(isLatest = true)

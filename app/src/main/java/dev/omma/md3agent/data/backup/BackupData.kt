@@ -352,7 +352,7 @@ object BackupSecrets {
     /** Settings as they may be written to a backup file: no keys, no tokens. */
     fun sanitize(settings: AppSettings): BackupSettings = BackupSettings(
         providers = settings.providers.map { provider ->
-            provider.copy(apiKey = "", apiKeys = emptyList(), extraHeaders = provider.extraHeaders.withoutAuth())
+            provider.copy(apiKey = "", apiKeys = emptyList(), extraHeaders = provider.extraHeaders.withoutAuth(), chatGptAuth = null)
         },
         activeProviderId = settings.activeSelection?.providerId,
         activeModelId = settings.activeSelection?.modelId,
@@ -416,11 +416,12 @@ object BackupSecrets {
                 val existing = currentProviders[provider.id]
                     ?: currentByUrl[provider.baseUrl.trim().lowercase()]
                 if (existing == null) {
-                    provider.copy(apiKey = "", apiKeys = emptyList(), extraHeaders = provider.extraHeaders.withoutAuth())
+                    provider.copy(apiKey = "", apiKeys = emptyList(), extraHeaders = provider.extraHeaders.withoutAuth(), chatGptAuth = null)
                 } else {
                     provider.copy(
                         apiKey = existing.apiKey,
                         apiKeys = existing.apiKeys,
+                        chatGptAuth = existing.chatGptAuth,
                         extraHeaders = provider.extraHeaders.withoutAuth() +
                             existing.extraHeaders.filter { isAuthHeader(it.name) },
                     )

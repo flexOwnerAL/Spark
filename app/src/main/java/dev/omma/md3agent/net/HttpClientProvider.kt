@@ -25,7 +25,7 @@ class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: Coroutin
     }
     private val connectionPool = ConnectionPool(MAX_IDLE_CONNECTIONS, KEEP_ALIVE_MINUTES, TimeUnit.MINUTES)
 
-    private val baseClient: OkHttpClient = OkHttpClient.Builder()
+    private val systemClient: OkHttpClient = OkHttpClient.Builder()
         // Retries multi-key provider requests (tagged by ProviderEndpoint)
         // with the next key on 401/429; untagged requests pass through.
         .addInterceptor(ApiKeyRotationInterceptor())
@@ -38,7 +38,7 @@ class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: Coroutin
 
     val client: StateFlow<OkHttpClient> = networkSettings
         .map(::buildClient)
-        .stateIn(scope, SharingStarted.Eagerly, baseClient)
+        .stateIn(scope, SharingStarted.Eagerly, systemClient)
 
     fun current(): OkHttpClient = client.value
 
@@ -69,6 +69,7 @@ class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: Coroutin
     }
 
     private fun buildClient(settings: NetworkSettings): OkHttpClient {
+        val baseClient = proxied(settings)
         if (!settings.dohEnabled) return baseClient
         val dohUrl = DohUrl.parse(settings.dohUrl)
         if (dohUrl == null) {
@@ -81,6 +82,16 @@ class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: Coroutin
             .includeIPv6(true)
             .build()
         return baseClient.newBuilder().dns(dns).build()
+    }
+
+    private fun proxied(settings: NetworkSettings): OkHttpClient {
+        if (!settings.proxyEnabled) return systemClient
+        val proxy = SocksAddress.parse(settings.proxyAddress)
+        if (proxy == null) {
+            Log.w(TAG, "SOCKS proxy is enabled but '${settings.proxyAddress}' is not host:port, connecting directly")
+            return systemClient
+        }
+        return systemClient.newBuilder().proxy(proxy).build()
     }
 
     private companion object {

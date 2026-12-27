@@ -16,8 +16,10 @@ import dev.omma.md3agent.data.db.ProjectDao
 import dev.omma.md3agent.data.db.ProjectEntity
 import dev.omma.md3agent.data.db.ProjectFileEntity
 import dev.omma.md3agent.data.db.TokenStats
+import dev.omma.md3agent.data.db.SubagentRow
 import dev.omma.md3agent.data.db.TitleSource
 import dev.omma.md3agent.data.settings.ModelSelection
+import dev.omma.md3agent.data.usage.UsageRow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -48,12 +50,16 @@ class ChatRepository(
     private val projectDao: ProjectDao,
     private val attachments: AttachmentStore,
     private val drafts: ChatDrafts,
+    private val forgetChanges: suspend (String) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     fun observeSummaries(): Flow<List<ChatSummary>> = chatDao.observeSummaries()
 
     /** Token/reply totals since [since] (start of today) plus all-time, for the dashboard. */
     fun observeTokenStats(since: Long): Flow<TokenStats> = messageDao.observeTokenStats(since)
+
+    /** Per-reply token rows for the usage statistics screen. */
+    fun observeUsage(): Flow<List<UsageRow>> = messageDao.observeUsage()
 
     fun observeFolders(): Flow<List<FolderEntity>> = folderDao.observeAll()
 
@@ -105,6 +111,33 @@ class ChatRepository(
         chatDao.insert(chat)
         return chat
     }
+
+    suspend fun createSubagent(title: String, selection: ModelSelection, agentId: String, tint: ChatTint, parentChatId: String, parentCallId: String?, toolLimits: String? = null): ChatEntity {
+        val now = clock()
+        val chat = ChatEntity(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            createdAt = now,
+            updatedAt = now,
+            providerId = selection.providerId,
+            modelId = selection.modelId,
+            reasoningEffort = selection.reasoningEffort?.wireName,
+            colorKey = tint.key,
+            titleSource = TitleSource.USER,
+            agentId = agentId,
+            parentChatId = parentChatId,
+            parentCallId = parentCallId,
+            toolLimits = toolLimits,
+        )
+        chatDao.insert(chat)
+        return chat
+    }
+
+    suspend fun subagentTints(chatId: String): List<ChatTint> = chatDao.subagentColors(chatId).mapNotNull(ChatTint::of)
+
+    suspend fun setParentCall(chatId: String, callId: String?) = chatDao.setParentCall(chatId, callId)
+
+    fun observeSubagents(chatId: String): Flow<List<SubagentRow>> = chatDao.observeSubagents(chatId)
 
     suspend fun appendUserMessage(chatId: String, text: String, attached: List<Attachment>, contextNote: String? = null): MessageEntity =
         append(
@@ -379,7 +412,9 @@ class ChatRepository(
     suspend fun purgeExpiredTrash() = deleteForever(chatDao.trashedBefore(clock() - TRASH_RETENTION_MS))
 
     private suspend fun delete(chatId: String) {
+        chatDao.children(chatId).forEach { delete(it) }
         val attached = messageDao.all(chatId).flatMap { Attachment.decode(it.attachmentsJson) } + drafts.read(chatId).attachments
+        forgetChanges(chatId)
         chatDao.delete(chatId)
         drafts.forget(chatId)
         releaseUnused(attached)
@@ -402,6 +437,8 @@ class ChatRepository(
     fun draft(chatId: String?): ChatDraft = drafts.read(chatId)
 
     fun saveDraft(chatId: String?, text: String, attached: List<Attachment>) = drafts.write(chatId, text, attached)
+
+    suspend fun forgetReasoning(chatId: String) = messageDao.clearReasoningTraces(chatId)
 
     suspend fun recoverInterruptedStreams() = messageDao.markInterruptedStreams()
 

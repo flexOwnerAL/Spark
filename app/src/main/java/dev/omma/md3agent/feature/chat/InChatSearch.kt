@@ -18,6 +18,8 @@ object InChatSearch {
     fun previous(current: Int, count: Int): Int = if (count <= 0) -1 else (current - 1).mod(count)
 
     private fun ChatItem.searchableText(): String = when (this) {
+        is ChatItem.LoadEarlier -> ""
+        is ChatItem.SubagentNotice -> title
         is ChatItem.User -> content
         is ChatItem.Reply -> buildString {
             end?.fullText?.let(::append)

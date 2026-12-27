@@ -1,7 +1,9 @@
 package dev.omma.md3agent.data.settings
 
+import android.os.Build
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 enum class ToolPermission { OFF, ASK, AUTO }
@@ -18,8 +20,10 @@ data class ToolSettings(
     val memory: MemorySettings = MemorySettings(),
     val phoneUse: PhoneUseSettings = PhoneUseSettings(),
     val integrations: IntegrationSettings = IntegrationSettings(),
+    val subagents: SubagentSettings = SubagentSettings(),
 ) {
-    fun permission(toolName: String, default: ToolPermission): ToolPermission = permissions[toolName] ?: default
+    fun permission(toolName: String, default: ToolPermission): ToolPermission =
+        if (!subagents.enabled && toolName in SubagentSettings.TOOLS) ToolPermission.OFF else permissions[toolName] ?: default
 
     fun withPermission(toolName: String, permission: ToolPermission) = copy(permissions = permissions + (toolName to permission))
 
@@ -85,17 +89,20 @@ data class CustomSearch(
 }
 
 @Serializable
-enum class FetchBackend { DIRECT, JINA_READER, CUSTOM }
+enum class FetchBackend { DIRECT, JINA_READER, FIRECRAWL, CUSTOM }
 
 @Serializable
 data class FetchSettings(
     val backend: FetchBackend = FetchBackend.JINA_READER,
     val jinaApiKey: String = "",
+    val firecrawlUrl: String = FIRECRAWL_URL,
+    val firecrawlApiKey: String = "",
     val customUrl: String = "",
     val customApiKey: String = "",
 ) {
     companion object {
         const val URL_PLACEHOLDER = "{url}"
+        const val FIRECRAWL_URL = "https://api.firecrawl.dev/v2/scrape"
         const val JINA_READER_URL = "https://r.jina.ai/$URL_PLACEHOLDER"
     }
 }
@@ -197,6 +204,9 @@ enum class AgentPlacement { BESIDE_CURSOR, ON_CURSOR, HIDDEN }
 enum class CursorShape { BIBATA_MODERN, BIBATA_ORIGINAL, ROUNDED }
 
 @Serializable
+enum class PhonePower { OFF, SHIZUKU, ROOT }
+
+@Serializable
 data class PhoneUseSettings(
     val overlay: Boolean = true,
     val startGlow: Boolean = true,
@@ -215,7 +225,11 @@ data class PhoneUseSettings(
     val tapSound: TapSound = TapSound.SOFT_A,
     val soundVolume: Float = DEFAULT_SOUND_VOLUME,
     val pythonControl: Boolean = false,
+    val power: PhonePower = PhonePower.OFF,
+    @Transient val backgroundOnly: Boolean = false,
 ) {
+    val hasBackground: Boolean get() = power != PhonePower.OFF && Build.VERSION.SDK_INT !in 1 until Build.VERSION_CODES.TIRAMISU
+
     fun withCurrentPanelDefaults(): PhoneUseSettings =
         if (panelOpacity == FIRST_BUILD_PANEL_OPACITY && panelWidth == FIRST_BUILD_PANEL_WIDTH) {
             copy(panelOpacity = DEFAULT_PANEL_OPACITY, panelWidth = DEFAULT_PANEL_WIDTH)

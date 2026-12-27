@@ -118,10 +118,11 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
         session.setOnScreen(true)
     }
 
-    private fun returnToChat() {
+    private suspend fun returnToChat() {
         if (!session.opensChatWhenDone) return
         val finished = shell?.chatId?.takeIf { session.chatId.value == null } ?: return
-        service.startActivity(MainActivity.chatIntent(service, finished))
+        val shown = container.chats.chat(finished)?.parentChatId ?: finished
+        service.startActivity(MainActivity.chatIntent(service, shown))
     }
 
     private fun unmount() {
@@ -178,13 +179,14 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
 
         private val acknowledgements = CursorAcknowledgements(session::arrived, session::pressSettled)
         private val panelActions = PanelActions(
-            onStop = viewModel::stop,
+            onStop = ::stopByUser,
             onSend = viewModel::send,
             onToggleCollapsed = { updatePanel { it.copy(collapsed = !it.collapsed) } },
             onMinimize = { updatePanel { it.copy(minimized = true) } },
             onDrag = ::movePanel,
             onDragEnd = ::savePanelPosition,
             onInputFocus = ::setPanelFocusable,
+            onBackground = ::sendToBackground,
         )
         private val bubbleActions = BubbleActions(
             onOpen = { updatePanel { it.copy(minimized = false) } },
@@ -385,8 +387,11 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (!session.touchesPassing) interruptAsked.value = true
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (!session.touchesPassing) {
+                            if (!interruptAsked.value) container.phoneControl.noteTouch(down.position.x, down.position.y)
+                            interruptAsked.value = true
+                        }
                     }
                 },
             )
@@ -429,12 +434,26 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
                         onApproval = viewModel::respondToApproval,
                         onStopAgent = {
                             interruptAsked.value = false
-                            viewModel.stop()
+                            stopByUser()
                         },
-                        onKeepWorking = { interruptAsked.value = false },
+                        onKeepWorking = {
+                            interruptAsked.value = false
+                            session.noteUser(KEEP_NOTE)
+                        },
                     ),
                 )
             }
+        }
+
+        private fun sendToBackground() {
+            container.applicationScope.launch {
+                runCatching { container.phoneControl.sendToBackground(chatId) }.exceptionOrNull()?.let { session.say(it.message.orEmpty()) }
+            }
+        }
+
+        private fun stopByUser() {
+            session.noteUser(STOP_NOTE)
+            viewModel.stop()
         }
 
         private fun setPanelFocusable(focusable: Boolean) {
@@ -496,6 +515,8 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
         const val DIP_MARGIN_DP = 32
         const val SNAP_MS = 220L
         const val START_GLOW_SECONDS = 2.2f
+        const val STOP_NOTE = "pressed Stop, so you were stopped"
+        const val KEEP_NOTE = "asked you to keep working"
         val MIN_PLATE_HEIGHT = 96.dp
     }
 }

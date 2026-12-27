@@ -17,6 +17,8 @@ data class ProviderProfile(
     val apiKeys: List<String> = emptyList(),
     val extraHeaders: List<HeaderEntry> = emptyList(),
     val format: ApiFormat = ApiFormat.OPENAI,
+    /** ChatGPT subscription sign-in tokens; null for plain API-key providers. Never written to backups. */
+    val chatGptAuth: ChatGptAuth? = null,
 ) {
     /** Every usable key, primary first, blanks and duplicates dropped. */
     val allApiKeys: List<String>
@@ -30,8 +32,11 @@ data class HeaderEntry(val name: String, val value: String)
 data class NetworkSettings(
     val dohEnabled: Boolean = false,
     val dohUrl: String = "",
+    val proxyEnabled: Boolean = false,
+    val proxyAddress: String = "",
 )
 
+@Serializable
 data class ModelSelection(val providerId: String, val modelId: String, val reasoningEffort: ReasoningEffort? = null)
 
 @Serializable

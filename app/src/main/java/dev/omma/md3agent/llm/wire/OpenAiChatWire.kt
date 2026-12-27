@@ -5,11 +5,10 @@ import dev.omma.md3agent.llm.ChatTurn
 import dev.omma.md3agent.llm.CompletionEvent
 import dev.omma.md3agent.llm.ProviderEndpoint
 import dev.omma.md3agent.llm.ReasoningBlock
-import dev.omma.md3agent.llm.ReasoningTrace
 import dev.omma.md3agent.llm.TokenUsage
+import dev.omma.md3agent.llm.isOpenRouter
 import dev.omma.md3agent.llm.models.ModelOutput
 import dev.omma.md3agent.llm.models.ReasoningControl
-import dev.omma.md3agent.llm.promptFingerprint
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +17,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -27,11 +27,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 object OpenAiChatWire : ChatWire {
     private const val CHAT_COMPLETIONS_PATH = "chat/completions"
+    private const val CLAUDE = "claude"
+    private val REPORTED_COST_KEYS = listOf("cost", "total_cost", "cost_usd", "estimated_cost")
 
     override fun request(endpoint: ProviderEndpoint, chat: ChatRequest): Request = endpoint
         .authorizedRequest(CHAT_COMPLETIONS_PATH)
         .header("Accept", "text/event-stream")
-        .post(body(chat).toString().toRequestBody(JSON_MEDIA_TYPE))
+        .post(body(chat, endpoint.provider.isOpenRouter).toString().toRequestBody(JSON_MEDIA_TYPE))
         .build()
 
     override fun newStream() = ChatStream(::chunkEvents)
@@ -79,7 +81,8 @@ object OpenAiChatWire : ChatWire {
         val completion = usage.int("completion_tokens") ?: return null
         val cached = usage.obj("prompt_tokens_details")?.int("cached_tokens")
             ?: usage.int("prompt_cache_hit_tokens") ?: usage.int("cache_read_input_tokens") ?: 0
-        return CompletionEvent.Usage(TokenUsage(prompt, completion, cached))
+        val cost = REPORTED_COST_KEYS.firstNotNullOfOrNull { key -> (usage[key] as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() } }
+        return CompletionEvent.Usage(TokenUsage(prompt, completion, cached, cost?.takeIf { it >= 0 }))
     }
 
     private fun toolCallDelta(call: JsonObject, position: Int): CompletionEvent.ToolCallDelta {
@@ -98,10 +101,11 @@ object OpenAiChatWire : ChatWire {
         text(name)?.takeIf { it.isNotEmpty() }
     }
 
-    private fun body(chat: ChatRequest): JsonObject = buildJsonObject {
+    private fun body(chat: ChatRequest, openRouter: Boolean): JsonObject = buildJsonObject {
         val options = chat.options
         put("model", chat.model)
         put("stream", true)
+        options.sessionId?.takeIf { openRouter }?.let { put("session_id", it) }
         options.reasoningEffort?.let { effort ->
             when (options.reasoningControl) {
                 ReasoningControl.EFFORT_FIELD -> put("reasoning_effort", effort.wireName)
@@ -124,10 +128,12 @@ object OpenAiChatWire : ChatWire {
         }
         options.clampedTemperature?.let { put("temperature", it) }
         putJsonObject("stream_options") { put("include_usage", true) }
-        val fingerprint = promptFingerprint(chat.turns, chat.tools)
-        val replay = chat.turns.mapNotNull { it.reasoning }.all { it.matches(ApiFormat.OPENAI, chat.model, fingerprint) }
+        val longPrompt = options.longLivedPrompt && openRouter && chat.model.contains(CLAUDE, ignoreCase = true)
         putJsonArray("messages") {
-            chat.turns.forEach { add(message(it, options.explicitCaching && it.cacheBreakpoint, it.reasoning.takeIf { replay })) }
+            chat.replayableTurns(ApiFormat.OPENAI).forEach { turn ->
+                val marker = if (options.explicitCaching && turn.cacheBreakpoint) cacheControl(longPrompt && turn.role == ChatTurn.Role.SYSTEM) else null
+                add(message(turn, marker))
+            }
         }
         if (chat.tools.isNotEmpty()) {
             putJsonArray("tools") {
@@ -145,22 +151,22 @@ object OpenAiChatWire : ChatWire {
         }
     }
 
-    private fun message(turn: ChatTurn, markCache: Boolean, trace: ReasoningTrace?): JsonObject = buildJsonObject {
+    private fun message(turn: ChatTurn, cacheMarker: JsonObject?): JsonObject = buildJsonObject {
         put("role", turn.role.wireName)
         when {
-            turn.imageUrls.isNotEmpty() || (markCache && turn.content.isNotEmpty()) -> putJsonArray("content") {
+            turn.imageUrls.isNotEmpty() || (cacheMarker != null && turn.content.isNotEmpty()) -> putJsonArray("content") {
                 if (turn.content.isNotEmpty()) {
                     addJsonObject {
                         put("type", "text")
                         put("text", turn.content)
-                        if (markCache && turn.imageUrls.isEmpty()) putJsonObject("cache_control") { put("type", "ephemeral") }
+                        if (cacheMarker != null && turn.imageUrls.isEmpty()) put("cache_control", cacheMarker)
                     }
                 }
                 turn.imageUrls.forEachIndexed { index, url ->
                     addJsonObject {
                         put("type", "image_url")
                         putJsonObject("image_url") { put("url", url) }
-                        if (markCache && index == turn.imageUrls.lastIndex) putJsonObject("cache_control") { put("type", "ephemeral") }
+                        if (cacheMarker != null && index == turn.imageUrls.lastIndex) put("cache_control", cacheMarker)
                     }
                 }
             }
@@ -181,7 +187,7 @@ object OpenAiChatWire : ChatWire {
                 }
             }
         }
-        trace?.let { replayed -> putJsonArray("reasoning_details") { replayed.blocks.forEach { add(it.json) } } }
+        turn.reasoning?.let { replayed -> putJsonArray("reasoning_details") { replayed.blocks.forEach { add(it.json) } } }
         turn.toolCallId?.let { put("tool_call_id", it) }
     }
 }

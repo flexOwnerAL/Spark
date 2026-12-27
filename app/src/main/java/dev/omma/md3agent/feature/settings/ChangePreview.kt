@@ -422,7 +422,7 @@ private fun MiniChat(
                             onSend = {},
                             onStop = {},
                             onAttach = {},
-                            dictation = DictationControls(DictationState.Idle, {}, {}, {}, {}),
+                            dictation = DictationControls(DictationState.Idle, androidx.compose.runtime.mutableStateOf(emptyList()), androidx.compose.runtime.mutableStateOf(0L), {}, {}, {}, {}),
                             composer = chat.composer,
                             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                         )

@@ -30,6 +30,7 @@ import dev.omma.md3agent.data.settings.FetchSettings
 import dev.omma.md3agent.data.settings.HeaderEntry
 import dev.omma.md3agent.data.settings.SearchBackend
 import dev.omma.md3agent.data.settings.SearchSettings
+import dev.omma.md3agent.data.settings.SubagentSettings
 import dev.omma.md3agent.data.settings.ToolSettings
 import dev.omma.md3agent.ui.components.rememberSectionFolds
 import dev.omma.md3agent.ui.components.SaveAction
@@ -51,7 +52,7 @@ fun ToolSettingsScreen(onBack: () -> Unit) {
         val draft = current.trimmed()
         SaveAction(isDirty = draft != saved, canSave = current.search.isComplete() && current.fetch.isComplete()) {
             scope.launch {
-                container.settings.updateTools { persisted -> draft.copy(access = persisted.access, phoneUse = persisted.phoneUse) }
+                container.settings.updateTools { persisted -> draft.copy(access = persisted.access, phoneUse = persisted.phoneUse, subagents = persisted.subagents) }
                 saved = draft
                 onBack()
             }
@@ -65,7 +66,8 @@ fun ToolSettingsScreen(onBack: () -> Unit) {
     val spyThreshold = with(LocalDensity.current) { SPY_OFFSET.toPx() }
     val currentGroup by remember { derivedStateOf { anchors.selected(scroll, spyThreshold) } }
     val mcpStates by container.mcp.states.collectAsStateWithLifecycle()
-    val allTools = remember(mcpStates) { container.tools.all }
+    val subagentsOn = tools?.subagents?.enabled != false
+    val allTools = remember(mcpStates, subagentsOn) { container.tools.all.filter { subagentsOn || it.spec.name !in SubagentSettings.TOOLS } }
 
     SettingsScaffold(stringResource(R.string.settings_tools), onBack, save = save) { padding ->
         val current = tools ?: return@SettingsScaffold
@@ -99,7 +101,11 @@ fun ToolSettingsScreen(onBack: () -> Unit) {
     }
 }
 
-private fun FetchSettings.isComplete(): Boolean = backend != FetchBackend.CUSTOM || customUrl.isNotBlank()
+private fun FetchSettings.isComplete(): Boolean = when (backend) {
+    FetchBackend.CUSTOM -> customUrl.isNotBlank()
+    FetchBackend.FIRECRAWL -> firecrawlUrl.isNotBlank()
+    else -> true
+}
 
 private fun SearchSettings.isComplete(): Boolean = when (backend) {
     SearchBackend.HTML_SCRAPE -> true
@@ -111,7 +117,7 @@ private fun SearchSettings.isComplete(): Boolean = when (backend) {
 private fun ToolSettings.trimmed() = copy(
     search = search.copy(searxngUrl = search.searxngUrl.trim(), apiKey = search.apiKey.trim(), custom = search.custom.trimmed()),
     weather = weather.copy(forecastUrl = weather.forecastUrl.trim(), geocodingUrl = weather.geocodingUrl.trim()),
-    fetch = fetch.copy(jinaApiKey = fetch.jinaApiKey.trim(), customUrl = fetch.customUrl.trim(), customApiKey = fetch.customApiKey.trim()),
+    fetch = fetch.copy(jinaApiKey = fetch.jinaApiKey.trim(), firecrawlUrl = fetch.firecrawlUrl.trim(), firecrawlApiKey = fetch.firecrawlApiKey.trim(), customUrl = fetch.customUrl.trim(), customApiKey = fetch.customApiKey.trim()),
 )
 
 private fun CustomSearch.trimmed() = copy(

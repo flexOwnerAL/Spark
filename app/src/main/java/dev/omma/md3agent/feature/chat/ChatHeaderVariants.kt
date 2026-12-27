@@ -58,6 +58,7 @@ import com.composables.icons.materialsymbols.rounded.Arrow_back
 import com.composables.icons.materialsymbols.rounded.Arrow_drop_down
 import com.composables.icons.materialsymbols.rounded.Folder
 import com.composables.icons.materialsymbols.rounded.More_vert
+import com.composables.icons.materialsymbols.rounded.Visibility_off
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.ChatHeaderOptions
 import dev.omma.md3agent.data.settings.ChatHeaderStyle
@@ -66,7 +67,6 @@ import dev.omma.md3agent.data.settings.HeaderBackground
 import dev.omma.md3agent.data.settings.HeaderPart
 import dev.omma.md3agent.data.settings.HeaderShape
 import dev.omma.md3agent.data.settings.HeaderSize
-import dev.omma.md3agent.data.settings.HeaderTitleAlignment
 import dev.omma.md3agent.ui.components.VendorGlyph
 import dev.omma.md3agent.ui.components.pressMorphShape
 import dev.omma.md3agent.ui.components.pressedScale
@@ -336,7 +336,36 @@ internal fun HeaderMenuButton(
     reserveSpace: Boolean = true,
 ) {
     val options = state.headerOptions
-    if (!state.isStarted || !options.showMenuButton) {
+    if (!state.isStarted) {
+        // New chat has no menu yet: the right slot carries the incognito
+        // toggle (upstream), keeping back-left / title-centre / right.
+        val toggle = actions.toggleIncognito
+        if (toggle == null) {
+            if (reserveSpace) Spacer(Modifier.size(HEADER_BUTTON))
+            return
+        }
+        EditorPartTap(EditorPart.HEADER_MENU) {
+            if (circle) {
+                HeaderCircle(onClick = toggle) {
+                    Icon(
+                        MaterialSymbols.Rounded.Visibility_off,
+                        contentDescription = stringResource(R.string.incognito_toggle),
+                        tint = if (state.incognito) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                IconButton(onClick = toggle, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                    Icon(
+                        MaterialSymbols.Rounded.Visibility_off,
+                        contentDescription = stringResource(R.string.incognito_toggle),
+                        tint = if (state.incognito) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        return
+    }
+    if (!options.showMenuButton) {
         if (reserveSpace) Spacer(Modifier.size(HEADER_BUTTON))
         return
     }
@@ -476,7 +505,7 @@ internal fun RowScope.HeaderModelPart(
                     .widthIn(max = maxWidth)
                     .clip(CircleShape)
                     .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClick = actions.pickModel)
-                    .padding(start = 0.dp, end = TAP_PADDING_H, top = TAP_PADDING_V, bottom = TAP_PADDING_V),
+                    .padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
             )
         }
     } else {
@@ -537,17 +566,21 @@ internal fun HeaderTitleText(
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = if (state.isStarted) Modifier.renameOnLongPress(actions.rename) else Modifier,
+        modifier = Modifier.fillMaxWidth().let { if (state.isStarted) it.renameOnLongPress(actions.rename) else it },
     )
     }
 }
 
 private fun ColumnAlignment(options: ChatHeaderOptions, forceCenter: Boolean = false): Alignment.Horizontal =
-    if (forceCenter || options.titleAlignment == HeaderTitleAlignment.CENTER) Alignment.CenterHorizontally else Alignment.Start
+    Alignment.CenterHorizontally
 
-/** The one source of truth for header centring: the alignment setting. */
-internal fun ChatUiState.titleCentered(): Boolean =
-    headerOptions.titleAlignment == HeaderTitleAlignment.CENTER
+/**
+ * The header title is always centred, with the model in smaller text
+ * under it, back on the left and menu on the right (Эми, upstream look).
+ * The stored title-alignment setting must not pull it back to the edge,
+ * so this no longer reads it.
+ */
+internal fun ChatUiState.titleCentered(): Boolean = true
 
 /** Layout-editor title shift, applied by every header variant. */
 internal fun Modifier.titleOffset(state: ChatUiState): Modifier =
@@ -599,7 +632,6 @@ internal fun FloatingChatHeader(
                             horizontalAlignment = ColumnAlignment(options),
                         ) {
                             HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
-                            if (state.isStarted) HeaderSubtitleLine(state, actions, includeModel = false)
                         }
                     }
                 }
@@ -609,11 +641,8 @@ internal fun FloatingChatHeader(
 }
 
 /**
- * Title and subtitle stacked; buttons in the corners. The stack
- * sits in the middle only when the title alignment is CENTER. With START
- * alignment the stack moves to the left edge, after the back button —
- * this variant used to force centring and ignore the alignment setting,
- * so a header configured "at the edge" still rendered in the middle.
+ * Title centred, model smaller under it; back left, menu right. The
+ * stored title-alignment setting does not move the stack to the edge.
  */
 @Composable
 internal fun CenteredChatHeader(
@@ -646,14 +675,13 @@ internal fun CenteredChatHeader(
                     horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
                     HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
-                    if (state.isStarted) HeaderSubtitleLine(state, actions, includeModel = false)
                 }
             }
         }
     }
 }
 
-/** Back, title + model on one line, and menu — no subtitle. */
+/** Back left, title centred with the model smaller under it, menu right. */
 @Composable
 internal fun MinimalChatHeader(
     title: String,
@@ -731,7 +759,6 @@ internal fun LargeChatHeader(
                 horizontalAlignment = ColumnAlignment(options),
             ) {
                 HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth(), large = true)
-                if (state.isStarted) HeaderSubtitleLine(state, actions, includeModel = false)
             }
         }
     }
@@ -739,10 +766,9 @@ internal fun LargeChatHeader(
 
 internal val HEADER_BUTTON = 48.dp
 /**
- * Hard cap for the model name beside the title. The title has priority:
- * a long model («Qwen SEA-LION V5 397B A17B») ellipsizes inside this cap
- * instead of squeezing the title down to «H...». On narrow headers the
- * cap also shrinks to a share of the row (see HeaderTitleModelRow).
+ * Hard cap for the model name under the title: a long model
+ * («Qwen SEA-LION V5 397B A17B») ellipsizes inside this cap instead of
+ * pushing the back/menu buttons off the edges.
  */
 private val MODEL_MAX_WIDTH = 132.dp
 private val SUBTITLE_PART_MAX_WIDTH = 120.dp
@@ -789,14 +815,12 @@ private const val FADE_MID_SCALE = 0.32f
 private const val FLOATING_TAIL_SCALE = 0.55f
 
 /**
- * Title and model on ONE row, vertically centred on the same baseline, in
- * every header style and both chat states: at the left edge next to the
- * back button with START alignment (the default), centred as a pair only
- * when CENTER is chosen. The title has priority: the model is capped to
- * [MODEL_MAX_WIDTH] and to a share of the row on narrow headers, and
- * ellipsizes inside that cap — a long model name must never squeeze the
- * title down to «H...» or push the menu off the edge. Agent / project /
- * context stay in the subtitle line below (see HeaderSubtitleLine).
+ * Title centred on top, model in smaller text centred under it — in
+ * every header style and both chat states, back on the left and menu on
+ * the right. Agent / project / context ride on the same smaller line as
+ * the model ([HeaderSubtitleLine]); [subtitleContext] is off only in the
+ * classic bar, where the context meter is a pill in the actions row.
+ * The stored title-alignment setting does not move this stack.
  */
 @Composable
 internal fun HeaderTitleModelRow(
@@ -805,36 +829,22 @@ internal fun HeaderTitleModelRow(
     actions: ChatMenuActions,
     modifier: Modifier = Modifier,
     large: Boolean = false,
+    subtitleContext: Boolean = true,
 ) {
-    val centered = state.titleCentered()
-    BoxWithConstraints(modifier) {
-        // The model may take at most ~42% of the row (and never more than
-        // the absolute cap); the rest is guaranteed to the title.
-        val modelMaxWidth = if (maxWidth == Dp.Infinity) {
-            MODEL_MAX_WIDTH
-        } else {
-            minOf(MODEL_MAX_WIDTH, maxWidth * MODEL_ROW_SHARE)
-        }
-        Row(
-            if (maxWidth == Dp.Infinity) Modifier else Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(
-                TITLE_MODEL_GAP,
-                if (centered) Alignment.CenterHorizontally else Alignment.Start,
-            ),
-        ) {
-            HeaderTitleText(
-                title,
-                state,
-                actions,
-                centered = centered,
-                large = large,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (state.headerOptions.showModel) {
-                Row(Modifier.graphicsLayer { translationX = state.layout.modelOffsetXDp.dp.toPx() }) {
-                    HeaderModelPart(state, actions, maxWidth = modelMaxWidth)
-                }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        HeaderTitleText(
+            title,
+            state,
+            actions,
+            centered = true,
+            large = large,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (state.isStarted) {
+            HeaderSubtitleLine(state, actions, includeContext = subtitleContext, includeModel = true)
+        } else if (state.headerOptions.showModel) {
+            Row(Modifier.graphicsLayer { translationX = state.layout.modelOffsetXDp.dp.toPx() }) {
+                HeaderModelPart(state, actions, maxWidth = MODEL_MAX_WIDTH)
             }
         }
     }

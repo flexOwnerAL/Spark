@@ -18,9 +18,13 @@ import com.composables.icons.materialsymbols.rounded.Neurology
 import com.composables.icons.materialsymbols.rounded.Notification_settings
 import com.composables.icons.materialsymbols.rounded.Notifications_active
 import com.composables.icons.materialsymbols.rounded.Palette
+import com.composables.icons.materialsymbols.rounded.Menu_book
+import com.composables.icons.materialsymbols.rounded.Monitoring
 import com.composables.icons.materialsymbols.rounded.Schedule
+import com.composables.icons.materialsymbols.rounded.Settings_backup_restore
 import com.composables.icons.materialsymbols.rounded.Shield_lock
 import com.composables.icons.materialsymbols.rounded.Shield_person
+import com.composables.icons.materialsymbols.rounded.Smart_toy
 import com.composables.icons.materialsymbols.rounded.Touch_app
 import com.composables.icons.materialsymbols.rounded.Tune
 import dev.omma.md3agent.R
@@ -45,6 +49,7 @@ enum class SettingsPage(
     MODE(MaterialSymbols.Rounded.Tune, R.string.settings_mode, SettingsSection.ASSISTANT),
     AGENT(MaterialSymbols.Rounded.Face, R.string.settings_agent, SettingsSection.ASSISTANT),
     MEMORY(MaterialSymbols.Rounded.Neurology, R.string.settings_memory, SettingsSection.ASSISTANT),
+    USAGE(MaterialSymbols.Rounded.Monitoring, R.string.settings_usage, SettingsSection.ASSISTANT),
     CHAT(MaterialSymbols.Rounded.Chat, R.string.settings_chat, SettingsSection.CHAT),
     APPEARANCE(MaterialSymbols.Rounded.Palette, R.string.settings_appearance, SettingsSection.CHAT),
     GESTURES(MaterialSymbols.Rounded.Touch_app, R.string.settings_gestures, SettingsSection.CHAT),
@@ -55,6 +60,8 @@ enum class SettingsPage(
     MCP(MaterialSymbols.Rounded.Extension, R.string.settings_mcp, SettingsSection.CAPABILITIES, { it.mcp }),
     PLUGINS(MaterialSymbols.Rounded.Extension, R.string.settings_plugins, SettingsSection.CAPABILITIES),
     INTEGRATIONS(MaterialSymbols.Rounded.Link, R.string.settings_integrations, SettingsSection.CAPABILITIES),
+    SKILLS(MaterialSymbols.Rounded.Menu_book, R.string.settings_skills, SettingsSection.CAPABILITIES),
+    SUBAGENTS(MaterialSymbols.Rounded.Smart_toy, R.string.subagents_title, SettingsSection.CAPABILITIES),
     PHONE_USE(MaterialSymbols.Rounded.Touch_app, R.string.settings_phone_use, SettingsSection.CAPABILITIES, { it.phoneControl }),
     ACCESS(MaterialSymbols.Rounded.Shield_person, R.string.settings_access, SettingsSection.CAPABILITIES, { it.shellAndFiles }),
     ASSISTANT_INVOKE(MaterialSymbols.Rounded.Auto_awesome, R.string.settings_assistant_invoke, SettingsSection.SYSTEM),
@@ -62,6 +69,7 @@ enum class SettingsPage(
     REMINDERS(MaterialSymbols.Rounded.Notifications_active, R.string.settings_reminders, SettingsSection.SYSTEM),
     NETWORK(MaterialSymbols.Rounded.Dns, R.string.settings_network, SettingsSection.APP),
     IP_ROTATION(MaterialSymbols.Rounded.Schedule, R.string.settings_ip_rotation, SettingsSection.APP),
+    BACKUP(MaterialSymbols.Rounded.Settings_backup_restore, R.string.settings_backup, SettingsSection.APP),
     ABOUT(MaterialSymbols.Rounded.Info, R.string.settings_about, SettingsSection.APP),
     ;
 

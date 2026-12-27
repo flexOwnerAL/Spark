@@ -2,6 +2,7 @@ package dev.omma.md3agent.data.attachments
 
 import android.content.ContentResolver
 import dev.omma.md3agent.data.files.ViewableFile
+import dev.omma.md3agent.data.settings.ImageQuality
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -56,8 +57,14 @@ sealed interface AttachmentContent {
 
 class AttachmentTooLargeException(val limitMb: Int) : IOException("Attachment is larger than $limitMb MB")
 
-class AttachmentStore(private val context: Context) {
-    val directory: File get() = File(context.filesDir, DIRECTORY).apply { mkdirs() }
+class AttachmentStore(
+    private val context: Context,
+    /** Storage root override (incognito keeps attachments in cache, wiped on start); null = filesDir/attachments. */
+    private val rootDirectory: File? = null,
+    /** Current photo downscale/recompress preset, read at import time. */
+    private val imageQuality: suspend () -> ImageQuality = { ImageQuality.BALANCED },
+) {
+    val directory: File get() = (rootDirectory ?: File(context.filesDir, DIRECTORY)).apply { mkdirs() }
 
     suspend fun import(uri: Uri): Attachment = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
@@ -130,18 +137,19 @@ class AttachmentStore(private val context: Context) {
         }
     }
 
-    private fun storeImageForModel(name: String, source: () -> ImageDecoder.Source): Attachment {
+    private suspend fun storeImageForModel(name: String, source: () -> ImageDecoder.Source): Attachment {
+        val quality = imageQuality()
         val id = newId(JPEG_EXTENSION)
         val target = File(directory, id)
         val bitmap = ImageDecoder.decodeBitmap(source()) { decoder, info, _ ->
             val longest = max(info.size.width, info.size.height)
-            if (longest > MAX_IMAGE_SIDE_PX) {
-                val scale = MAX_IMAGE_SIDE_PX.toFloat() / longest
+            if (longest > quality.maxSidePx) {
+                val scale = quality.maxSidePx.toFloat() / longest
                 decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
             }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
+        target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality.jpegQuality, it) }
         bitmap.recycle()
         return Attachment(id, name, STORED_IMAGE_MIME, target.length())
     }
@@ -187,8 +195,6 @@ class AttachmentStore(private val context: Context) {
         const val FALLBACK_NAME = "file"
         const val STORED_IMAGE_MIME = "image/jpeg"
         const val JPEG_EXTENSION = "jpg"
-        const val MAX_IMAGE_SIDE_PX = 1600
-        const val JPEG_QUALITY = 85
         const val COPY_BUFFER_BYTES = 64 * 1024
         const val BYTES_PER_MB = 1024L * 1024
         const val MAX_FILE_BYTES = 64 * BYTES_PER_MB

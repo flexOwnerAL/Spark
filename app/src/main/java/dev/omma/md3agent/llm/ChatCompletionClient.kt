@@ -1,6 +1,7 @@
 package dev.omma.md3agent.llm
 
 import dev.omma.md3agent.data.settings.ProviderProfile
+import dev.omma.md3agent.llm.auth.ProviderAuthorizer
 import dev.omma.md3agent.llm.wire.ChatRequest
 import dev.omma.md3agent.llm.wire.ChatStream
 import dev.omma.md3agent.llm.wire.ChatWire
@@ -35,6 +36,8 @@ import java.util.concurrent.atomic.AtomicLong
 class ChatCompletionClient(
     private val httpClients: HttpClientProvider,
     private val diagnostics: StreamDiagnostics = NoStreamDiagnostics,
+    /** Refreshes expiring provider credentials (ChatGPT sign-in) before each request. */
+    private val authorizer: ProviderAuthorizer = ProviderAuthorizer.None,
 ) {
     fun stream(
         provider: ProviderProfile,
@@ -43,8 +46,9 @@ class ChatCompletionClient(
         tools: List<ToolSpec> = emptyList(),
         options: CompletionOptions = CompletionOptions(),
     ): Flow<CompletionEvent> = flow {
-        val wire = ChatWire.of(provider.format)
-        val request = wire.request(ProviderEndpoint(provider), ChatRequest(model, turns, tools, options))
+        val authorized = authorizer.authorize(provider)
+        val wire = ChatWire.of(authorized.format)
+        val request = wire.request(ProviderEndpoint(authorized), ChatRequest(model, turns, tools, options))
         val call = httpClients.current().newCall(request)
         val trace = StreamTrace()
         val state = StreamState()

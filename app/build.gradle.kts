@@ -13,19 +13,46 @@ val signingProperties = Properties().apply {
     if (file.exists()) file.inputStream().use(::load)
 }
 
+val asrDir = rootProject.file("native/asr")
+val asrStaticLib = File(asrDir, "target/aarch64-linux-android/release/libmd3asr.a")
+
+val cargoBuildAsr by tasks.registering(Exec::class) {
+    val cargo = File(System.getProperty("user.home"), ".cargo/bin/cargo").takeIf { it.exists() }?.path ?: "cargo"
+    workingDir = asrDir
+    commandLine(cargo, "build", "--release", "--locked", "--target", "aarch64-linux-android")
+    inputs.files(fileTree(File(asrDir, "src")), File(asrDir, "Cargo.toml"), File(asrDir, "Cargo.lock"))
+    outputs.file(asrStaticLib)
+}
+
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(cargoBuildAsr)
+}
+
 android {
     namespace = "dev.omma.md3agent"
     compileSdk = 36
     buildToolsVersion = "37.0.0"
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "org.emy.agent"
         minSdk = 29
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.9.9-emy20"
+        versionCode = 36
+        versionName = "1.0.0-emy21"
 
         ndk { abiFilters += "arm64-v8a" }
+
+        externalNativeBuild {
+            cmake { arguments += "-DASR_STATIC_LIB=${asrStaticLib.absolutePath}" }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     signingConfigs {

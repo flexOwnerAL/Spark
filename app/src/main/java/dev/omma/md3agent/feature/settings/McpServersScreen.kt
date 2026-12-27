@@ -44,6 +44,7 @@ import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Sync
 import dev.omma.md3agent.App
 import dev.omma.md3agent.R
+import dev.omma.md3agent.ui.components.spinWhile
 import dev.omma.md3agent.data.settings.McpServer
 import dev.omma.md3agent.data.settings.ToolPermission
 import dev.omma.md3agent.data.settings.ToolSettings
@@ -67,6 +68,7 @@ fun McpServersScreen(onBack: () -> Unit, onEditServer: (serverId: String?) -> Un
     val toolbox = (LocalContext.current.applicationContext as App).container.mcp
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val states by toolbox.states.collectAsStateWithLifecycle()
+    val reconnecting = states.values.any { it is McpServerState.Loading }
     val collapsed = rememberSectionFolds()
     val modes = rememberToolModes()
 
@@ -75,7 +77,7 @@ fun McpServersScreen(onBack: () -> Unit, onEditServer: (serverId: String?) -> Un
         onBack = onBack,
         actions = {
             IconButton(onClick = { settings?.tools?.mcpServers?.forEach { toolbox.reload(it.id) } }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
-                Icon(MaterialSymbols.Rounded.Sync, contentDescription = stringResource(R.string.mcp_reconnect))
+                Icon(MaterialSymbols.Rounded.Sync, contentDescription = stringResource(R.string.mcp_reconnect), modifier = Modifier.spinWhile(reconnecting))
             }
         },
     ) { padding ->

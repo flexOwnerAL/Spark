@@ -31,7 +31,7 @@ import dev.omma.md3agent.ui.components.ToolCatalog
 import dev.omma.md3agent.ui.text.asString
 
 @Composable
-fun ApprovalCard(call: ToolCallUi, onDecision: (ApprovalDecision) -> Unit, modifier: Modifier = Modifier) {
+fun ApprovalCard(call: ToolCallUi, onDecision: (ApprovalDecision) -> Unit, modifier: Modifier = Modifier, askedBy: String? = null) {
     val info = ToolCatalog.of(call.name)
     val arguments = readableArguments(call.arguments)
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = modifier.fillMaxWidth()) {
@@ -41,7 +41,7 @@ fun ApprovalCard(call: ToolCallUi, onDecision: (ApprovalDecision) -> Unit, modif
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.approval_title, info.title.asString()), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        stringResource(R.string.approval_subtitle),
+                        askedBy?.let { stringResource(R.string.approval_asked_by, it) } ?: stringResource(R.string.approval_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

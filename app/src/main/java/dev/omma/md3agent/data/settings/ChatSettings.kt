@@ -33,6 +33,8 @@ data class ChatSettings(
     val appearance: ChatAppearance = ChatAppearance(),
     val layout: ChatLayout = ChatLayout(),
     val contextWindows: Map<String, Int> = emptyMap(),
+    /** How strongly attached photos are downscaled/recompressed before sending. */
+    val imageQuality: ImageQuality = ImageQuality.BALANCED,
 ) {
     fun contextWindow(selection: ModelSelection): Int? = contextWindows[contextWindowKey(selection)]
 
@@ -47,6 +49,19 @@ data class ChatSettings(
         const val DEFAULT_MAX_TOOL_ROUNDS = 25
         const val DEFAULT_MAX_TOOL_LOOP_TOKENS = 1_500_000
     }
+}
+
+/**
+ * Downscale/recompress preset for photos attached for the model.
+ * [BALANCED] reproduces the previous fixed behaviour (1600 px, JPEG 85),
+ * so a stored ChatSettings JSON without the field behaves unchanged.
+ */
+@Serializable
+enum class ImageQuality(val maxSidePx: Int, val jpegQuality: Int) {
+    LOW(1024, 70),
+    BALANCED(1600, 85),
+    HIGH(2560, 92),
+    ORIGINAL(Int.MAX_VALUE, 95),
 }
 
 /** What a tap gesture on a message does. EDIT only applies to own messages. */

@@ -10,6 +10,15 @@ data object HomeRoute
 data class ChatRoute(val chatId: String? = null, val focusMessageId: String? = null)
 
 @Serializable
+data class SubagentRoute(val chatId: String, val incognito: Boolean = false)
+
+@Serializable
+data class OwnScreensRoute(val chatId: String, val incognito: Boolean = false)
+
+@Serializable
+data class OwnScreenRoute(val familyId: String, val chatId: String, val incognito: Boolean = false)
+
+@Serializable
 data class ProviderEditorRoute(val providerId: String? = null)
 
 @Serializable
@@ -41,6 +50,15 @@ data object MemorySettingsRoute
 
 @Serializable
 data object ToolSettingsRoute
+
+@Serializable
+data object SkillsRoute
+
+@Serializable
+data object UsageRoute
+
+@Serializable
+data object BackupRoute
 
 @Serializable
 data object RemindersRoute
@@ -76,10 +94,16 @@ data object PlaygroundRoute
 data object VoiceSettingsRoute
 
 @Serializable
-data class VoiceProviderEditorRoute(val providerId: String? = null)
+data class VoiceProviderEditorRoute(val providerId: String? = null, val speech: Boolean = false)
 
 @Serializable
 data object PhoneUseRoute
+
+@Serializable
+data object SubagentSettingsRoute
+
+@Serializable
+data class SubagentTypeRoute(val typeId: String? = null)
 
 @Serializable
 data object DeviceAccessRoute
@@ -114,3 +138,18 @@ enum class CollectionKind { FOLDER, PROJECT, ARCHIVE, TRASH }
 
 @Serializable
 data class ChatCollectionRoute(val kind: CollectionKind, val folderId: String? = null)
+
+@Serializable
+data class AgentPageRoute(val page: String)
+
+@Serializable
+data class MemoryPageRoute(val page: String)
+
+@Serializable
+data class PhoneUsePageRoute(val page: String)
+
+@Serializable
+data class VoicePageRoute(val page: String)
+
+@Serializable
+data object LocalSpeechRoute

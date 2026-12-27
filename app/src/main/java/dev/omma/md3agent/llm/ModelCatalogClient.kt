@@ -3,6 +3,7 @@ package dev.omma.md3agent.llm
 import dev.omma.md3agent.data.settings.ApiFormat
 import dev.omma.md3agent.data.settings.ProviderProfile
 import dev.omma.md3agent.llm.models.ModelInfo
+import dev.omma.md3agent.llm.auth.ProviderAuthorizer
 import dev.omma.md3agent.llm.models.ModelInfoParser
 import dev.omma.md3agent.net.HttpClientProvider
 import kotlinx.coroutines.Dispatchers
@@ -11,15 +12,20 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-class ModelCatalogClient(private val httpClients: HttpClientProvider) {
+class ModelCatalogClient(
+    private val httpClients: HttpClientProvider,
+    /** Refreshes expiring provider credentials (ChatGPT sign-in) before each request. */
+    private val authorizer: ProviderAuthorizer = ProviderAuthorizer.None,
+) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun listModels(provider: ProviderProfile): List<String> = listModelInfo(provider).map { it.id }
 
     suspend fun listModelInfo(provider: ProviderProfile, withDetails: Boolean = false): List<ModelInfo> = withContext(Dispatchers.IO) {
-        val endpoint = ProviderEndpoint(provider)
+        val authorized = authorizer.authorize(provider)
+        val endpoint = ProviderEndpoint(authorized)
         val url = endpoint.url(MODELS_PATH).newBuilder().apply {
-            when (provider.format) {
+            when (authorized.format) {
                 ApiFormat.OPENAI, ApiFormat.ELEVENLABS -> Unit
                 ApiFormat.ANTHROPIC -> addQueryParameter("limit", PAGE_SIZE)
                 ApiFormat.GEMINI -> addQueryParameter("pageSize", PAGE_SIZE)

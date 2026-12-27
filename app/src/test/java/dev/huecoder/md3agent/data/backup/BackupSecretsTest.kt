@@ -34,7 +34,7 @@ class BackupSecretsTest {
                 name = "Provider",
                 baseUrl = "https://api.example.com/v1",
                 apiKey = "sk-provider-secret",
-                apiKeys = listOf("sk-provider-secret-2"),
+                apiKeys = listOf("sk-testfixture"),
                 extraHeaders = listOf(
                     HeaderEntry("Authorization", "Bearer sk-header-secret"),
                     HeaderEntry("X-Custom", "keep-me"),
@@ -117,7 +117,7 @@ class BackupSecretsTest {
         }
         val restored = BackupSecrets.restoreSecrets(imported, current)
         assertEquals("sk-provider-secret", restored.providers.single().apiKey)
-        assertEquals(listOf("sk-provider-secret-2"), restored.providers.single().apiKeys)
+        assertEquals(listOf("sk-testfixture"), restored.providers.single().apiKeys)
         assertEquals("voice-secret", restored.voice.providers.single().apiKey)
         assertEquals("mcp-secret", restored.tools.mcpServers.single().apiKey)
         assertEquals("oauth-access-secret", restored.tools.mcpServers.single().oauth?.accessToken)

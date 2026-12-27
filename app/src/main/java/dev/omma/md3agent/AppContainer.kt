@@ -1,6 +1,7 @@
 package dev.omma.md3agent
 
 import android.content.Context
+import dev.omma.md3agent.data.backup.BackupManager
 import dev.omma.md3agent.data.files.ChatSentFiles
 import dev.omma.md3agent.data.files.FileLibrary
 import dev.omma.md3agent.data.files.RemovalFallback
@@ -9,12 +10,20 @@ import dev.omma.md3agent.ui.haptics.HapticEngine
 import dev.omma.md3agent.assistant.AssistantPresence
 import dev.omma.md3agent.assistant.ScreenContextStore
 import dev.omma.md3agent.conversation.BackgroundWorkService
+import dev.omma.md3agent.conversation.ChatSpace
 import dev.omma.md3agent.conversation.ConversationRunner
 import dev.omma.md3agent.system.lifecycle.AppVisibility
 import dev.omma.md3agent.system.ip.IpRotationManager
 import dev.omma.md3agent.conversation.GeneratedImages
 import dev.omma.md3agent.conversation.UserPrompts
+import dev.omma.md3agent.data.media.InlineMedia
+import dev.omma.md3agent.data.settings.ImageQuality
+import dev.omma.md3agent.llm.auth.ChatGptAuthClient
+import dev.omma.md3agent.llm.auth.ChatGptTokenAuthorizer
 import dev.omma.md3agent.tools.AskUserTool
+import dev.omma.md3agent.tools.TodoWriteTool
+import dev.omma.md3agent.tools.files.EditFileTool
+import dev.omma.md3agent.tools.system.StopCommandTool
 import dev.omma.md3agent.data.models.ModelCatalog
 import dev.omma.md3agent.conversation.ToolApprovals
 import dev.omma.md3agent.data.attachments.AttachmentStore
@@ -29,6 +38,7 @@ import dev.omma.md3agent.data.changes.ChangeRollback
 import dev.omma.md3agent.data.changes.FileHistory
 import dev.omma.md3agent.data.changes.FileSnapshots
 import dev.omma.md3agent.data.changes.RevisionBlobs
+import dev.omma.md3agent.data.updates.UpdateDownloader
 import dev.omma.md3agent.data.chat.ChatRepository
 import dev.omma.md3agent.data.db.AppDatabase
 import dev.omma.md3agent.data.memory.MemoryStore
@@ -59,7 +69,13 @@ import dev.omma.md3agent.net.HttpClientProvider
 import dev.omma.md3agent.prompt.DeviceInfoProvider
 import dev.omma.md3agent.prompt.SystemPromptRenderer
 import dev.omma.md3agent.tools.ReadScreenTool
+import android.graphics.Bitmap
+import dev.omma.md3agent.data.attachments.Attachment
+import dev.omma.md3agent.subagents.ScreenKeeper
+import dev.omma.md3agent.subagents.SubagentPermissions
+import java.io.ByteArrayOutputStream
 import dev.omma.md3agent.system.control.PhoneControl
+import dev.omma.md3agent.system.server.PhoneServerLink
 import dev.omma.md3agent.system.control.PhoneUseSounds
 import dev.omma.md3agent.tools.phone.PhoneActionTool
 import dev.omma.md3agent.tools.phone.PhoneScreenTool
@@ -69,6 +85,17 @@ import dev.omma.md3agent.tools.phone.PhoneScreenshotTool
 import dev.omma.md3agent.tools.ShowChartTool
 import dev.omma.md3agent.tools.ShowDiagramTool
 import dev.omma.md3agent.tools.ShowUiTool
+import dev.omma.md3agent.tools.UseSkillTool
+import dev.omma.md3agent.data.settings.AgentSettings
+import dev.omma.md3agent.skills.BuiltInSkills
+import dev.omma.md3agent.tools.agents.CheckSubagentsTool
+import dev.omma.md3agent.tools.agents.RunSubagentTool
+import dev.omma.md3agent.tools.agents.RunSwarmTool
+import dev.omma.md3agent.tools.agents.StopSubagentTool
+import dev.omma.md3agent.tools.phone.drivesPhone
+import dev.omma.md3agent.skills.SkillInstaller
+import dev.omma.md3agent.skills.SkillSearchClient
+import dev.omma.md3agent.skills.SkillStore
 import dev.omma.md3agent.tools.system.RunCommandTool
 import dev.omma.md3agent.tools.system.RunPythonTool
 import dev.omma.md3agent.system.health.DeviceHealth
@@ -102,7 +129,6 @@ import dev.omma.md3agent.tools.reminders.CancelReminderTool
 import dev.omma.md3agent.tools.reminders.ListRemindersTool
 import dev.omma.md3agent.tools.reminders.SetAlarmTool
 import dev.omma.md3agent.tools.reminders.SetReminderTool
-import dev.omma.md3agent.data.backup.BackupManager
 import dev.omma.md3agent.data.images.ImageGenerationClient
 import dev.omma.md3agent.data.scheduled.ScheduledTaskRepository
 import dev.omma.md3agent.system.scheduled.ScheduledAlarms
@@ -158,19 +184,19 @@ import dev.omma.md3agent.voice.SystemSpeechRecognizer
 import dev.omma.md3agent.voice.SystemSpeechSynthesizer
 import dev.omma.md3agent.voice.VoicePreviewPlayer
 import dev.omma.md3agent.voice.VoiceRecorder
+import dev.omma.md3agent.voice.local.LocalSpeech
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import java.io.File
 
 class AppContainer(context: Context) {
@@ -188,24 +214,43 @@ class AppContainer(context: Context) {
     val ipRotation = IpRotationManager(appContext, settings, httpClients)
 
     private val database = AppDatabase.build(context)
-    val attachments = AttachmentStore(context)
-    val chats = ChatRepository(database.chatDao(), database.messageDao(), database.folderDao(), database.projectDao(), attachments, ChatDrafts(appContext))
+    private val imageQuality: suspend () -> ImageQuality = { settings.settings.first().chat.imageQuality }
+    val attachments = AttachmentStore(context, imageQuality = imageQuality)
+    val chats = ChatRepository(
+        database.chatDao(), database.messageDao(), database.folderDao(), database.projectDao(),
+        attachments, ChatDrafts(appContext), forgetChanges = { fileHistory.forget(it) },
+    )
+    private val incognitoDirectory = File(appContext.cacheDir, INCOGNITO_DIR)
+    private val incognitoDatabase = AppDatabase.buildInMemory(context)
+    private val incognitoAttachments = AttachmentStore(appContext, incognitoDirectory, imageQuality)
+    private val incognitoChats = ChatRepository(
+        incognitoDatabase.chatDao(), incognitoDatabase.messageDao(), incognitoDatabase.folderDao(),
+        incognitoDatabase.projectDao(), incognitoAttachments, ChatDrafts(appContext, persisted = false),
+    )
     val searchHistory = SearchHistory(appContext)
     val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
     private val scheduledAlarms = ScheduledAlarms(appContext)
     val scheduled = ScheduledTaskRepository(appContext, scheduledAlarms)
     val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory })
 
+    private val agentSettings = settings.settings.map { it.agents }.distinctUntilChanged().stateIn(applicationScope, SharingStarted.Eagerly, AgentSettings())
     private val networkWatch = NetworkWatch(appContext)
     val health = DeviceHealth(appContext, networkWatch, { visibility.isVisible.value }, { BackgroundWorkService.running })
     val keepAlive = WorkKeepAlive(appContext, networkWatch, health)
 
-    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics())
+    val chatGptAuth = ChatGptAuthClient(httpClients)
+    private val chatGptAuthorizer = ChatGptTokenAuthorizer(settings, chatGptAuth)
+    val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR)) { BuiltInSkills.load(appContext.assets) }
+    val skillInstaller = SkillInstaller(httpClients, skills)
+    val skillSearch = SkillSearchClient(httpClients)
+    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
     val providerUsage = ProviderUsageClient(httpClients, File(appContext.filesDir, "provider-usage.json"))
-    val modelCatalogClient = ModelCatalogClient(httpClients)
+    val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
     val voiceList = VoiceListClient(httpClients)
     val modelCatalog = ModelCatalog(modelCatalogClient, File(appContext.filesDir, MODEL_CATALOG_DIR))
     val transcriptions = TranscriptionClient(httpClients)
+    val localSpeech = LocalSpeech(appContext, httpClients, applicationScope)
+    val inlineMedia = InlineMedia(appContext, visibility, applicationScope)
     val voicePreviews = VoicePreviewPlayer(httpClients, appContext.cacheDir, applicationScope)
     val systemPrompt = SystemPromptRenderer(DeviceInfoProvider(context))
 
@@ -232,7 +277,8 @@ class AppContainer(context: Context) {
     )
 
     val python = PythonRuntime(appContext)
-    val phoneControl = PhoneControl(appContext, assistant) {
+    val phoneServer = PhoneServerLink(appContext, shellAccess.shizuku)
+    val phoneControl = PhoneControl(appContext, assistant, phoneServer, applicationScope) {
         when {
             shellAccess.shizuku.status() == AccessStatus.READY -> shellAccess.shizuku
             shellAccess.root.status() == AccessStatus.READY -> shellAccess.root
@@ -258,23 +304,31 @@ class AppContainer(context: Context) {
             ReadWebpageTool(PageFetcher(httpClients)),
             WeatherTool(httpClients),
             ReadScreenTool(screenContext),
-            PhoneScreenTool(phoneControl),
+            PhoneScreenTool(phoneControl, attachments),
             PhoneScreenshotTool(phoneControl, attachments),
-            PhoneActionTool(phoneControl, attachments),
+            PhoneActionTool(phoneControl, attachments, prompts, appContext),
             PhoneHandoffTool(phoneControl, prompts, phoneSounds, appContext),
             ShowUiTool(),
             ShowChartTool(),
             ShowDiagramTool(),
             AskUserTool(prompts),
+            UseSkillTool(skills),
+            TodoWriteTool(),
+            RunSubagentTool({ agentSettings.value }, ::givableTools),
+            RunSwarmTool(::givableTools),
+            CheckSubagentsTool(),
+            StopSubagentTool(),
             MemorySaveTool(memories),
             MemoryUpdateTool(memories),
             MemoryDeleteTool(memories),
             MemorySearchTool(memories),
             RunCommandTool(shellAccess),
-            RunPythonTool(python, shellAccess.workspace, phoneControl),
+            StopCommandTool(),
+            RunPythonTool(python, shellAccess.workspace, phoneControl::scripted),
             ListFilesTool(deviceFiles),
             ReadFileTool(deviceFiles, attachments),
             WriteFileTool(deviceFiles, fileHistory),
+            EditFileTool(deviceFiles, fileHistory),
             SendFilesTool(deviceFiles, attachments),
             SetReminderTool(reminders),
             ListRemindersTool(reminders),
@@ -332,6 +386,8 @@ class AppContainer(context: Context) {
         sources = listOf(mcp, plugins),
     )
 
+    private fun givableTools(): List<String> = tools.all.map { it.spec.name }.filter(SubagentPermissions::canGive)
+
     private suspend fun saveMcpSession(serverId: String, session: McpOAuthSession) = settings.updateTools { tools ->
         tools.copy(mcpServers = tools.mcpServers.map { if (it.id == serverId) it.copy(oauth = session) else it })
     }
@@ -350,6 +406,7 @@ class AppContainer(context: Context) {
     }
 
     val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME)
+    val updateDownloader = UpdateDownloader(appContext, applicationScope, BuildConfig.VERSION_NAME)
 
     /** Shared hot-update download/install state for the About screen and the update prompt. */
     val updateInstaller = UpdateInstallController(appContext, httpClients, updates, applicationScope)
@@ -360,8 +417,18 @@ class AppContainer(context: Context) {
 
     val conversations = ConversationRunner(
         chats, settings, completions, systemPrompt, tools, attachments, approvals, prompts,
-        modelCatalog, GeneratedImages(attachments, httpClients), memories, applicationScope, deviceLock,
+        modelCatalog, GeneratedImages(attachments, httpClients), memories, skills, applicationScope,
+        gate = deviceLock,
     )
+
+    private val incognitoConversations = ConversationRunner(
+        incognitoChats, settings, completions, systemPrompt, tools, incognitoAttachments, approvals, prompts,
+        modelCatalog, GeneratedImages(incognitoAttachments, httpClients), memories, skills, applicationScope,
+        gate = deviceLock, incognito = true,
+    )
+
+    fun chatSpace(incognito: Boolean): ChatSpace =
+        if (incognito) ChatSpace(incognitoChats, incognitoConversations, incognitoAttachments) else ChatSpace(chats, conversations, attachments)
 
     val scheduledExecutor = ScheduledTaskExecutor(scheduled, scheduledAlarms, conversations, chats)
 
@@ -393,23 +460,38 @@ class AppContainer(context: Context) {
             settings.settings.map { it.tools.mcpServers }.distinctUntilChanged().collect(mcp::sync)
         }
         applicationScope.launch {
-            settings.settings.map { it.tools.phoneUse }.distinctUntilChanged().collect { phoneControl.session.settings.value = it }
+            settings.settings.map { it.tools.subagents.atOnce }.distinctUntilChanged().collect { phoneControl.screens.limit = it + 1 }
+        }
+        applicationScope.launch {
+            settings.settings.map { it.tools.phoneUse }.distinctUntilChanged().collect { phoneUse ->
+                phoneControl.session.settings.value = phoneUse
+                if (!phoneUse.hasBackground || phoneUse.power != phoneServer.power) phoneControl.screens.closeAll()
+                phoneServer.use(phoneUse.power)
+            }
         }
         applicationScope.launch {
             conversations.drafts.collect { drafts ->
                 drafts.forEach { (chatId, draft) ->
                     val awaiting = draft.toolCalls.firstOrNull { it.id == draft.awaitingCallId }
-                    if (awaiting != null && awaiting.drivesPhone()) phoneControl.session.begin(chatId)
+                    if (awaiting != null && !phoneControl.isSentToBackground(chatId) && awaiting.drivesPhone(phoneControl.session.settings.value)) phoneControl.session.begin(chatId)
                 }
                 val active = phoneControl.session.chatId.value
                 if (active != null && active !in drafts) phoneControl.session.end()
+                phoneControl.forgetSentToBackground(keep = drafts.keys + incognitoConversations.drafts.value.keys)
             }
         }
-        applicationScope.launch {
-            conversations.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
-                if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+        listOf(chatSpace(incognito = false), chatSpace(incognito = true)).forEach { space ->
+            space.runner.subagents.lastPicture = { chatId -> lastPicture(chatId, space.attachments) }
+            applicationScope.launch { ScreenKeeper(phoneControl.screens, space.runner, space.chats).run() }
+        }
+        listOf(conversations, incognitoConversations).forEach { runner ->
+            applicationScope.launch {
+                runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
+                    if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+                }
             }
         }
+        applicationScope.launch(Dispatchers.IO) { incognitoDirectory.deleteRecursively() }
     }
 
     /**
@@ -446,14 +528,21 @@ class AppContainer(context: Context) {
         candidates.forEach { modelCatalog.refreshIfStale(it) }
     }
 
-    private fun ToolCall.drivesPhone(): Boolean = name in PHONE_TOOLS || (name == RunPythonTool.NAME && runCatching { RunPythonTool.usesPhone(Json.parseToJsonElement(arguments).jsonObject) }.getOrDefault(false))
+    private suspend fun lastPicture(chatId: String, store: AttachmentStore): Attachment? {
+        val screens = phoneControl.screens
+        val frame = screens.open.value[chatId]?.preview() ?: screens.lastFrames.value[chatId] ?: return null
+        val jpeg = ByteArrayOutputStream().also { frame.compress(Bitmap.CompressFormat.JPEG, PICTURE_QUALITY, it) }.toByteArray()
+        return store.importBytes("screen.jpg", jpeg, forModel = true)
+    }
 
     private companion object {
-        val PHONE_TOOLS = setOf(PhoneScreenTool.NAME, PhoneScreenshotTool.NAME, PhoneActionTool.NAME, PhoneHandoffTool.NAME)
+        const val PICTURE_QUALITY = 85
         const val FILE_STAGING_DIR = "file-staging"
         const val UPLOADS_DIR = "uploads"
         const val MODEL_CATALOG_DIR = "model-catalog"
         const val REVISIONS_DIR = "file-revisions"
         const val LIBRARY_TRASH_DIR = "library-trash"
+        const val SKILLS_DIR = "skills"
+        const val INCOGNITO_DIR = "incognito"
     }
 }

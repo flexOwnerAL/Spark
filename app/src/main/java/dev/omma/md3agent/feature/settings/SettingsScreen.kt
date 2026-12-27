@@ -79,9 +79,13 @@ data class SettingsDestinations(
     val notifications: () -> Unit,
     val assistantInvoke: () -> Unit,
     val phoneUse: () -> Unit,
+    val subagents: () -> Unit = {},
     val mcp: () -> Unit,
-    val plugins: () -> Unit,
+    val plugins: () -> Unit = {},
     val integrations: () -> Unit = {},
+    val skills: () -> Unit = {},
+    val usage: () -> Unit = {},
+    val backup: () -> Unit = {},
     val mode: () -> Unit,
     val editAgent: (agentId: String?) -> Unit,
 ) {
@@ -101,7 +105,11 @@ data class SettingsDestinations(
         SettingsPage.MCP -> mcp()
         SettingsPage.PLUGINS -> plugins()
         SettingsPage.INTEGRATIONS -> integrations()
+        SettingsPage.SKILLS -> skills()
+        SettingsPage.USAGE -> usage()
+        SettingsPage.BACKUP -> backup()
         SettingsPage.PHONE_USE -> phoneUse()
+        SettingsPage.SUBAGENTS -> subagents()
         SettingsPage.ACCESS -> access()
         SettingsPage.ASSISTANT_INVOKE -> assistantInvoke()
         SettingsPage.NOTIFICATIONS -> notifications()
@@ -205,7 +213,11 @@ private fun pageSummary(page: SettingsPage, settings: AppSettings, registry: Too
     SettingsPage.MCP -> mcpSummary(settings)
     SettingsPage.PLUGINS -> stringResource(R.string.settings_plugins_summary)
     SettingsPage.INTEGRATIONS -> stringResource(R.string.settings_integrations_summary)
+    SettingsPage.SKILLS -> stringResource(R.string.skills_search_hint)
+    SettingsPage.USAGE -> stringResource(R.string.settings_usage_summary)
+    SettingsPage.BACKUP -> stringResource(R.string.settings_backup_summary)
     SettingsPage.PHONE_USE -> stringResource(R.string.settings_phone_use_summary)
+    SettingsPage.SUBAGENTS -> stringResource(if (settings.tools.subagents.enabled) R.string.tools_run_subagent_summary else R.string.phone_power_off)
     SettingsPage.ACCESS -> accessSummary(settings, isAssistant)
     SettingsPage.ASSISTANT_INVOKE -> stringResource(R.string.settings_assistant_invoke_summary)
     SettingsPage.NOTIFICATIONS -> stringResource(R.string.settings_notifications_summary)
@@ -259,12 +271,11 @@ private fun jailbreaksSummary(settings: AppSettings): String =
 
 @Composable
 private fun voiceSummary(settings: AppSettings): String {
-    val engine = stringResource(
-        when (settings.voice.recognitionEngine) {
-            RecognitionEngine.SYSTEM -> R.string.voice_recognition_system
-            RecognitionEngine.PROVIDER -> R.string.voice_recognition_provider
-        },
-    )
+    val engine = when {
+        settings.voice.recognitionEngine == RecognitionEngine.SYSTEM -> stringResource(R.string.voice_recognition_system)
+        settings.voice.usesLocalRecognition -> stringResource(R.string.voice_local_title)
+        else -> settings.voice.transcriptionProvider?.name ?: stringResource(R.string.settings_voice_no_provider)
+    }
     val speak = stringResource(
         when (settings.voice.speakReplies) {
             SpeakReplies.NEVER -> R.string.settings_voice_speak_never
@@ -281,7 +292,9 @@ private fun remindersSummary(count: Int): String =
 
 @Composable
 private fun networkSummary(settings: AppSettings): String =
-    if (settings.network.dohEnabled && settings.network.dohUrl.isNotBlank()) {
+    if (settings.network.proxyEnabled && settings.network.proxyAddress.isNotBlank()) {
+        stringResource(R.string.settings_network_summary_proxy, settings.network.proxyAddress)
+    } else if (settings.network.dohEnabled && settings.network.dohUrl.isNotBlank()) {
         stringResource(R.string.settings_network_summary_doh, settings.network.dohUrl)
     } else {
         stringResource(R.string.settings_network_summary_system)

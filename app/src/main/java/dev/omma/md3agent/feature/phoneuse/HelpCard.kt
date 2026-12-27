@@ -48,7 +48,12 @@ fun HelpCard(ask: HelpAsk, onAnswer: (PromptAnswer) -> Unit, modifier: Modifier 
             ask.question.header?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
             Text(ask.question.question, style = MaterialTheme.typography.bodyLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = { onAnswer(ask.answer(ask.cannotLabel)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) { Text(ask.cannotLabel) }
+                TextButton(
+                    onClick = { onAnswer(ask.answer(ask.cannotLabel)) },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                    modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f),
+                ) { Text(ask.cannotLabel) }
                 Button(onClick = { onAnswer(ask.answer(ask.doneLabel)) }, shapes = ButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 28.dp, pressedRadius = 4.dp, pressedScale = 0.92f)) { Text(ask.doneLabel) }
             }
         }

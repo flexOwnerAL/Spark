@@ -8,7 +8,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/banner.svg" alt="Colorful Material 3 shapes with faces look up at the words Android Agent System">
+  <a href="https://github.com/huecoder/MD3-Agent/releases/latest">Download APK</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#build">Build</a>
 </p>
 
 <p align="center">
@@ -20,14 +22,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/chats.png" width="32%" alt="The chat list, each chat with its own icon, color and shape">
-  <img src="docs/screenshots/chat-tools.png" width="32%" alt="A reply that checked the weather and searched the web">
-  <img src="docs/screenshots/chat-chart.png" width="32%" alt="A chart drawn inside a reply">
+  <img src="docs/screenshots/new-chat.png" width="32%" alt="New chat">
+  <img src="docs/screenshots/assistant.png" width="32%" alt="Assistant overlay">
+  <img src="docs/screenshots/phone-use.png" width="32%" alt="Phone use">
 </p>
 <p align="center">
-  <img src="docs/screenshots/assistant.png" width="32%" alt="The assistant sheet opened over a web page, reading the screen and searching for similar pictures">
-  <img src="docs/screenshots/models.png" width="32%" alt="Model picker with search and capability filters">
-  <img src="docs/screenshots/playground.png" width="32%" alt="The hidden playground, where avatar shapes fall and pile up">
+  <img src="docs/screenshots/chats.png" width="32%" alt="Chats">
+  <img src="docs/screenshots/chat-code.png" width="32%" alt="Code reply">
+  <img src="docs/screenshots/diff.png" width="32%" alt="File diff">
 </p>
 
 ## What it is
@@ -36,19 +38,18 @@ MD3 Agent talks to the model provider you choose and hands the model a set of to
 
 It is only a client. There is no backend, no sign-up and no telemetry. Chats live in a local database, API keys are encrypted with the Android Keystore, and the app talks to your provider directly.
 
-The project is at version 0.9.9-emy1, so expect some rough edges. Bug reports are welcome.
+Spark is at version 1.0.0-emy21 (based on MD3 Agent 1.0.0), so expect some rough edges. Bug reports are welcome.
 
-### MD3 Agent: Customization (EmyShot fork)
+### Spark (EmyShot fork)
 
-Author: **EmyShot**. This build is named **MD3 Agent: Customization** and installs
+Author: **EmyShot**. This build is named **Spark** and installs
 under its own `applicationId` (`org.emy.agent`), so it sits next to the original
 app instead of replacing it; chats and keys from the original are not migrated.
 
-- **Free AI on first launch, no key**: OpenCode Zen free models (`big-pickle`
-  and the `*-free` ones) are the default provider and model, so onboarding never
-  asks for a key. The free tier is a shared pool: when it is exhausted the
-  gateway answers 429 until it refills, and only the free models are available.
-  Add your own key in Settings for paid models and higher limits.
+- **Preset providers on first launch**: Agnes, Bynara and PublicAI are seeded
+  exactly once and the default model is picked from the live `/models` list, so
+  onboarding never asks for a key. Provider API keys are not included in this
+  source; add your own in Settings.
 - **Projects**: chats can live in a project with its own instructions (project
   system prompt) and attached text files/notes that are mixed into the context
   of every project chat. Projects sit next to folders on the home screen and in
@@ -90,20 +91,28 @@ app instead of replacing it; chats and keys from the original are not migrated.
 - The avatar is a small animated character. It morphs through the agent's shapes while it works, blinks, follows what you type and reacts when poked. A hidden playground lets you throw the shapes around with real physics.
 
 <p align="center">
-  <img src="docs/screenshots/agents.png" width="24%" alt="The agent list with Assistant, Coder, Chef and Tutor">
-  <img src="docs/screenshots/editor-assistant.png" width="24%" alt="The agent editor for Assistant, with a name field and a grid of avatar shapes">
-  <img src="docs/screenshots/editor-tutor.png" width="24%" alt="The agent editor for Tutor, with a four-leaf clover avatar in mint">
-  <img src="docs/screenshots/editor-chef.png" width="24%" alt="The agent editor for Chef, with a flower avatar in peach">
+  <img src="docs/screenshots/chat-chart.png" width="24%" alt="Chart">
+  <img src="docs/screenshots/models.png" width="24%" alt="Model picker">
+  <img src="docs/screenshots/agents.png" width="24%" alt="Agents">
+  <img src="docs/screenshots/editor-tutor.png" width="24%" alt="Agent editor">
 </p>
 
-**Tools**
+## Features
 
-45 built-in tools plus any number of [MCP](https://modelcontextprotocol.io) servers. Each tool is Off, Ask or Auto, globally in Settings and per agent in the agent editor. An Ask tool pauses the reply and shows a card with the arguments: Allow, Deny, or Always allow in this session. A notification asks if the app is in the background.
+- **Phone use**: lets models operate your phone with screenshots and pauses for user input, through accessibility, Shizuku, or root.
+- **Background screens**: on Android 13+ with Shizuku or root, agents work in apps on their own screen while you keep using the phone.
+- **Subagents**: helpers that work in parallel, each with its own context, tools, and screen.
+- **Models**: ChatGPT sign-in or API keys for OpenAI, Anthropic, Gemini, and OpenAI-compatible servers.
+- **Assistant & voice**: assistant overlay, offline speech recognition, and cloud voice.
+- **Agent runtime**: context compaction, tool permissions, lock-screen protection, file diffs with revert, background commands, and retries.
+- **Extensions**: MCP servers, Skills, bundled Python, and shell access.
+
+82 built-in tools plus any number of [MCP](https://modelcontextprotocol.io) servers. Each tool is Off, Ask or Auto, globally in Settings and per agent in the agent editor. An Ask tool pauses the reply and shows a card with the arguments: Allow, Deny, or Always allow in this session. A notification asks if the app is in the background.
 
 <details>
-<summary>All built-in tools</summary>
+<summary>Built-in tools (82)</summary>
 
-| Tool | What it does | Default |
+| Tool | Description | Default |
 |---|---|---|
 | `web_search` | Search through DuckDuckGo (default), SearXNG, the Brave API or any JSON search API you describe yourself, with a ready template for Exa | Auto |
 | `read_webpage` | Read a page as clean text through Jina Reader (default), directly or a reader of your own | Auto |
@@ -111,6 +120,8 @@ app instead of replacing it; chats and keys from the original are not migrated.
 | `read_screen` | Text of the app the assistant overlay was opened over | Auto |
 | `phone_screen` | The live screen as a numbered list of elements, through the accessibility service | Auto |
 | `phone_action` | Tap, type, scroll, swipe, press system keys, open apps | Ask |
+| `phone_screenshot` | Capture the screen or a region | Auto |
+| `phone_handoff` | Pause phone use for user input | Auto |
 | `show_ui` | Quick-reply chips and buttons under an answer | Auto |
 | `show_chart` | Line, bar or pie chart drawn in the chat | Auto |
 | `show_diagram` | Flow diagram drawn in the chat | Auto |
@@ -137,35 +148,23 @@ app instead of replacing it; chats and keys from the original are not migrated.
 | `date_time` | Time zones, date differences, adding durations | Auto |
 | `make_qr_code` | QR picture for a link or text (content is sent to the QR service) | Ask |
 | `save_note`, `read_notes`, `delete_note` | Notes as Markdown files in the workspace | Ask / Auto / Ask |
+| `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task` | Scheduled agent tasks | Ask / Auto / Ask |
+| `generate_image` | Generate an image with a configured image model | Ask |
+| `wikipedia`, `dictionary`, `geocode`, `news_headlines`, `crypto_price`, `public_holidays`, `ip_lookup`, `sunrise_sunset`, `iss_position`, `air_quality`, `book_search`, `package_lookup` | Public-data lookups | Auto |
+| `gmail_search`, `gmail_read`, `gmail_send`, `gmail_labels` | Gmail integration | Auto / Auto / Ask / Auto |
+| `github_repos`, `github_issues`, `github_create_issue`, `github_pull_requests`, `github_search_code`, `github_notifications` | GitHub integration | Auto / Auto / Ask / Auto / Auto / Auto |
+| `telegram_send`, `telegram_updates`, `telegram_bot_info` | Telegram bot integration | Ask / Auto / Auto |
+| `use_skill` | Load an installed skill | Auto |
+| `todo_write` | Keep a task list for a multi-step job | Auto |
+| `run_subagent` | Hand a task to a subagent with its own context, tools and screen | Auto |
+| `run_swarm` | Run one task over a list with parallel subagents | Ask |
+| `check_subagents`, `stop_subagent` | Check or stop subagents | Auto |
+| `stop_command` | Stop a background shell command | Auto |
+| `edit_file` | Edit a file in place (with diff and revert) | Ask |
 
 Tools that come from MCP servers always start as Ask.
 
 </details>
-
-**MCP**
-- Remote servers over Streamable HTTP, with a bearer token or OAuth (metadata discovery, dynamic client registration, PKCE).
-- Server tools show up as `mcp_<server>_<tool>`, server instructions go into the prompt, and elicitation requests appear as forms in the chat.
-
-**Device access (optional)**
-- Shell modes: sandbox (default, no root), Termux, Shizuku or root.
-- Phone control through an accessibility service. It reads the screen as numbered elements and refuses to act on MD3 Agent's own screen.
-- File scope: the app folder (default), phone storage with All files access, or root.
-- Python 3.13 through Chaquopy, bundled, standard library only.
-
-**Memory**
-- Two tiers: instant memories are always in the system prompt, long-term ones are searched when needed.
-- Keyword search by default, with optional embeddings from Gemini or any OpenAI-compatible `/embeddings` server.
-- The model manages memories through tools, and you can add, edit and delete them in Settings.
-
-**Voice and assistant**
-- Dictation sends your recording to a transcription endpoint of your choice (OpenAI format, Gemini or ElevenLabs). Replies can be read aloud with the system voice or a provider voice.
-- Set MD3 Agent as the default digital assistant to open a chat sheet over any app. It can read the text of the app underneath through `read_screen`.
-
-**Files, look and feel**
-- A Files tab with recent media, your uploads, and the files the agent creates or sends.
-- Material 3 Expressive with dynamic color on Android 12 and up, a fixed blue palette on Android 10 and 11, the system dark theme, Google Sans, adjustable haptics and predictive back.
-- English and Russian.
-- Optional DNS over HTTPS for all network traffic.
 
 ## Install
 
@@ -175,10 +174,11 @@ Tools that come from MCP servers always start as Ask.
 
 If Play Protect stops the install, see [Troubleshooting](#troubleshooting).
 
-The app never updates itself. **Check for updates** in About looks at GitHub Releases only when you tap it, and hands you the download link.
+**Check for updates** in About looks at GitHub Releases; Spark can download and install the update itself (including a root install path where available).
 
 To check that an APK is genuine, run `apksigner verify --print-certs md3-agent-<version>.apk` and compare the SHA-256 digest of the signer certificate with this one:
 
+APK SHA-256:
 ```
 5ab5ff29500681df2bbca4fe055f2495127541e479c8ff73a965a80141e190cd
 ```
@@ -204,6 +204,8 @@ Android restricts accessibility for apps that were installed from outside a stor
 - A few tools use public services by default, and each can be changed in Settings: DuckDuckGo for `web_search`, r.jina.ai for `read_webpage`, Open-Meteo for `get_weather`, open.er-api.com for `convert_currency`, MyMemory for `translate_text` and api.qrserver.com for `make_qr_code` (the last two ask first by default, since your text is sent to them). Source pills load each site's favicon straight from that site. The update check talks to `api.github.com` when you tap it.
 - Permissions: internet, vibration, microphone (dictation), notifications, exact alarms and boot (reminders) and a foreground service (streaming in the background). Termux commands, All files access and the accessibility service for phone control are optional and stay off until you enable them. The app has no access to location, camera or contacts.
 
+> Details and screenshots: [docs/troubleshooting.md](docs/troubleshooting.md)
+
 ## Build
 
 ```bash
@@ -213,17 +215,7 @@ cd MD3-Agent
 ./gradlew testDebugUnitTest
 ```
 
-You need JDK 17 and the Android SDK with platform 37 (`sdk.dir` in `local.properties`, or `ANDROID_HOME`). The wrapper downloads Gradle 9.8. A Python 3.13 on the path is optional: Chaquopy uses it to precompile bytecode, and the build only prints a warning without it. The debug APK ends up in `app/build/outputs/apk/debug/`.
-
-`assembleRelease` needs your own signing key. Create `keystore/keystore.properties` (git-ignored) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, where `storeFile` is relative to the project root.
-
-The unit tests run on the JVM and need no device or emulator.
-
-Built with Kotlin, Jetpack Compose, Room, DataStore, OkHttp, Coil, Chaquopy, Shizuku and dyn4j.
-
-## Contributing
-
-Issues and pull requests are welcome. For anything bigger than a small fix, please open an issue first so we can agree on the direction, and run `./gradlew testDebugUnitTest` before you send a change.
+Requires JDK 17, Rust (`aarch64-linux-android`), and Android SDK 37. Python 3.13 is optional.
 
 ## Credits
 
@@ -232,4 +224,4 @@ a fork of the original [huecoder/MD3 Agent](https://github.com/huecoder/MD3-Agen
 
 ## License
 
-GNU General Public License v3.0, see [LICENSE](LICENSE). Vendor logos, the Google Sans font and other third-party assets are listed in [THIRD_PARTY.md](THIRD_PARTY.md). Vendor trademarks belong to their owners.
+GPL-3.0 — [LICENSE](LICENSE) · [THIRD_PARTY.md](THIRD_PARTY.md)

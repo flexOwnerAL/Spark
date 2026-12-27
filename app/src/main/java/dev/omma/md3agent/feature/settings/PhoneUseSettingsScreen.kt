@@ -58,6 +58,7 @@ import com.composables.icons.materialsymbols.rounded.Play_arrow
 import dev.omma.md3agent.App
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.AgentPlacement
+import dev.omma.md3agent.data.settings.PhonePower
 import dev.omma.md3agent.data.settings.PhoneUseSettings
 import dev.omma.md3agent.data.settings.TapSound
 import dev.omma.md3agent.data.settings.TouchGuard
@@ -66,6 +67,8 @@ import dev.omma.md3agent.ui.components.SaveAction
 import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.SettingsScaffold
 import dev.omma.md3agent.ui.haptics.rememberHaptics
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -76,6 +79,15 @@ fun PhoneUseSettingsScreen(onBack: () -> Unit) {
     var draft by remember { mutableStateOf<PhoneUseSettings?>(null) }
     var saved by remember { mutableStateOf<PhoneUseSettings?>(null) }
     val update: ((PhoneUseSettings) -> PhoneUseSettings) -> Unit = { change -> draft = draft?.let(change) }
+    var powerCheck by remember { mutableStateOf<PowerCheck?>(null) }
+    val choosePower: (PhonePower) -> Unit = { power ->
+        update { it.copy(power = power) }
+        powerCheck = PowerCheck.Running.takeIf { power != PhonePower.OFF }
+        scope.launch {
+            val outcome = PowerProbe(container.phoneServer, container.shellAccess.shizuku).check(power)
+            if (draft?.power == power) powerCheck = outcome
+        }
+    }
 
     LaunchedEffect(Unit) { container.settings.current().tools.phoneUse.let { saved = it; draft = it } }
 
@@ -99,6 +111,8 @@ fun PhoneUseSettingsScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            PhonePowerCards(current, powerCheck, choosePower)
+
             Card {
                 LabeledSwitch(
                     title = stringResource(R.string.phone_use_overlay),

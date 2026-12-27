@@ -1,9 +1,12 @@
 package dev.omma.md3agent.tools
 
 import dev.omma.md3agent.data.attachments.Attachment
+import dev.omma.md3agent.data.changes.ChangeSource
 import dev.omma.md3agent.data.settings.ToolPermission
 import dev.omma.md3agent.data.settings.ToolSettings
 import dev.omma.md3agent.llm.ToolSpec
+import dev.omma.md3agent.subagents.SubagentLauncher
+import dev.omma.md3agent.tools.system.BackgroundCommands
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -46,6 +49,11 @@ interface Tool {
     /** Extra cache discriminator for tools whose answer depends on settings, not only arguments. */
     fun cacheKey(arguments: JsonObject, settings: ToolSettings): String = arguments.toString()
 
+
+    val runsAlongside: Boolean get() = false
+
+    fun spec(settings: ToolSettings): ToolSpec = spec
+
     fun promptNote(settings: ToolSettings): String? = null
 
     suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome
@@ -53,7 +61,14 @@ interface Tool {
     suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome = execute(arguments, settings)
 }
 
-data class ToolContext(val chatId: String)
+data class ToolContext(
+    val chatId: String,
+    val commands: BackgroundCommands? = null,
+    val callId: String? = null,
+    val subagents: SubagentLauncher? = null,
+    val changeOwner: ChangeSource? = null,
+    val isSubagent: Boolean = false,
+)
 
 interface ContextualTool : Tool {
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =
@@ -62,7 +77,7 @@ interface ContextualTool : Tool {
     override suspend fun execute(arguments: JsonObject, settings: ToolSettings, context: ToolContext): ToolOutcome
 }
 
-const val DEFAULT_TOOL_TIMEOUT_MS = 25_000L
+const val DEFAULT_TOOL_TIMEOUT_MS = 45_000L
 
 data class ToolOutcome(
     val content: String,
@@ -78,25 +93,6 @@ data class ToolOutcome(
 }
 
 class ToolArgumentException(message: String) : IllegalArgumentException(message)
-
-/**
- * Hard cap on one tool result as the model sees it. Anything longer is cut
- * with an explicit marker naming both sizes, so the model knows it is
- * looking at a prefix and can page (offset) or narrow the call instead of
- * treating the cut as the whole truth.
- */
-const val MAX_TOOL_RESULT_CHARS = 32_000
-
-fun ToolOutcome.capped(maxChars: Int = MAX_TOOL_RESULT_CHARS): ToolOutcome {
-    if (content.length <= maxChars) return this
-    val marker = "\n…[tool result truncated: showing first $maxChars of ${content.length} characters; " +
-        "the rest was dropped. Narrow the call or page through it if the tool supports offsets.]"
-    return copy(content = content.take(maxChars) + marker)
-}
-
-/** Marks a value that a tool itself shortened, for results built from pieces. */
-fun truncatedNote(shownChars: Int, totalChars: Int, how: String = ""): String =
-    "…[truncated: showing $shownChars of $totalChars characters${if (how.isEmpty()) "" else "; $how"}]"
 
 fun JsonObject.requireString(name: String): String =
     optionalString(name) ?: throw ToolArgumentException("A non-empty string parameter '$name' is required")
@@ -138,9 +134,4 @@ fun JsonObjectBuilder.stringArrayProperty(name: String, description: String) = p
     put("type", "array")
     put("description", description)
     putJsonObject("items") { put("type", "string") }
-}
-
-fun JsonObjectBuilder.numberProperty(name: String, description: String) = putJsonObject(name) {
-    put("type", "number")
-    put("description", description)
 }

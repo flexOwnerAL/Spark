@@ -59,6 +59,7 @@ import com.composables.icons.materialsymbols.rounded.Visibility
 import com.composables.icons.materialsymbols.roundedfilled.Check_circle
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.JailbreakPreset
+import dev.omma.md3agent.ui.components.spinWhile
 import dev.omma.md3agent.data.settings.ModelSelection
 import dev.omma.md3agent.ui.components.ShapeBadge
 import dev.omma.md3agent.llm.models.ModelVendor
@@ -68,7 +69,6 @@ import dev.omma.md3agent.ui.components.appViewModel
 import dev.omma.md3agent.ui.text.asString
 import dev.omma.md3agent.ui.components.iconRes
 import androidx.compose.ui.res.painterResource
-import dev.omma.md3agent.ui.haptics.clickHaptics
 
 private enum class PickerTab(@StringRes val label: Int) {
     MODEL(R.string.picker_tab_model),
@@ -81,20 +81,21 @@ fun ModelPickerSheet(
     model: ModelSelection?,
     agentId: String?,
     onSelectModel: (ModelSelection) -> Unit,
-    onSelectAgent: (String) -> Unit,
+    onSelectAgent: ((String) -> Unit)?,
     onDismiss: () -> Unit,
     jailbreakId: String? = null,
     onSelectJailbreak: ((String?) -> Unit)? = null,
 ) {
     val viewModel = appViewModel(key = "model-picker") { ModelPickerViewModel(model?.providerId, it.settings, it.modelCatalog) }
     val agents by viewModel.agents.collectAsStateWithLifecycle()
-    val showsAgents by viewModel.showsAgents.collectAsStateWithLifecycle()
+    val agentsAllowed by viewModel.showsAgents.collectAsStateWithLifecycle()
+    val showsAgents = agentsAllowed && onSelectAgent != null
     val jailbreaks by viewModel.jailbreaks.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tab by rememberSaveable { mutableStateOf(PickerTab.MODEL) }
     val modelListState = rememberLazyListState()
 
-    AppBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.clickHaptics()) {
+    AppBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(SHEET_HEIGHT_FRACTION)) {
             val tabs = buildList {
                 add(PickerTab.MODEL)
@@ -104,7 +105,7 @@ fun ModelPickerSheet(
             if (tabs.size > 1) PickerTabs(tabs, tab, onSelect = { tab = it })
             when (if (tab in tabs) tab else PickerTab.MODEL) {
                 PickerTab.MODEL -> ModelTab(viewModel, model, onSelectModel, onDismiss, modelListState)
-                PickerTab.AGENTS -> AgentList(agents, selectedId = agentId, onPick = { onSelectAgent(it.id) }, modifier = Modifier.weight(1f).bottomEdgeFade(color = MaterialTheme.colorScheme.surfaceContainerLow, underNavigationBar = false))
+                PickerTab.AGENTS -> AgentList(agents, selectedId = agentId, onPick = { onSelectAgent?.invoke(it.id) }, modifier = Modifier.weight(1f).bottomEdgeFade(color = MaterialTheme.colorScheme.surfaceContainerLow, underNavigationBar = false))
                 PickerTab.JAILBREAKS -> JailbreakList(
                     presets = jailbreaks,
                     selectedId = jailbreakId,
@@ -157,10 +158,8 @@ private fun ColumnScope.ModelTab(
         FilledTonalIconToggleButton(checked = filtersOpen || filtersActive, onCheckedChange = { filtersOpen = !filtersOpen }, modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
             Icon(MaterialSymbols.Rounded.Tune, contentDescription = stringResource(R.string.model_filters))
         }
-        if (state.isRefreshing) {
-            LoadingIndicator(Modifier.size(48.dp))
-        } else {
-            IconButton(onClick = viewModel::refresh, modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) { Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(R.string.model_refresh)) }
+        IconButton(onClick = viewModel::refresh, enabled = !state.isRefreshing, modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+            Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(R.string.model_refresh), modifier = Modifier.spinWhile(state.isRefreshing))
         }
     }
     AnimatedVisibility(filtersOpen || filtersActive) {
@@ -207,12 +206,12 @@ internal fun PickerHeader(label: String, isRefreshing: Boolean, onRefresh: (() -
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        if (isRefreshing) {
-            LoadingIndicator(Modifier.size(40.dp))
-        } else if (onRefresh != null) {
-            IconButton(onClick = onRefresh, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
-                Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(R.string.model_refresh))
+        if (onRefresh != null) {
+            IconButton(onClick = onRefresh, enabled = !isRefreshing, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(R.string.model_refresh), modifier = Modifier.spinWhile(isRefreshing))
             }
+        } else if (isRefreshing) {
+            LoadingIndicator(Modifier.size(40.dp))
         }
     }
 }

@@ -1,6 +1,7 @@
 package dev.omma.md3agent.feature.chat
 
 import dev.omma.md3agent.ui.components.morphPress
+import dev.omma.md3agent.ui.text.QuoteMarks
 
 import android.net.Uri
 import androidx.annotation.StringRes
@@ -117,6 +118,16 @@ fun ChatInput(
     val haptics = rememberHaptics()
     val dictationState = dictation?.state ?: DictationState.Idle
     val isDictating = dictationState != DictationState.Idle
+    var liveSeen by remember { mutableStateOf<String?>(null) }
+    val liveNow = (dictationState as? DictationState.Recording)?.liveText
+    val nextLive = when {
+        liveNow != null -> liveNow
+        dictationState == DictationState.Transcribing -> liveSeen
+        else -> null
+    }
+    if (nextLive != liveSeen) liveSeen = nextLive
+    val typingLive = nextLive != null
+    val shownText = if (nextLive != null && nextLive.isNotBlank()) appendDictated(text, nextLive) else text
     val steering = steerable && isStreaming && canSend && !isDictating
     val action = when {
         isStreaming && !steering -> ComposerAction.STOP
@@ -125,9 +136,9 @@ fun ChatInput(
         else -> ComposerAction.DICTATE
     }
     var wrappedAt by remember { mutableStateOf<Int?>(null) }
-    val settledAt = ComposerStacking.settle(wrappedAt, text)
+    val settledAt = ComposerStacking.settle(wrappedAt, shownText)
     if (settledAt != wrappedAt) wrappedAt = settledAt
-    val stacked = ComposerStacking.isStacked(settledAt, text) && !isDictating
+    val stacked = ComposerStacking.isStacked(settledAt, shownText) && (!isDictating || typingLive)
     var sentText by remember { mutableStateOf<String?>(null) }
     var attachOpen by remember { mutableStateOf(false) }
     val leading: (() -> Unit)? = when {
@@ -193,8 +204,21 @@ fun ChatInput(
         }
     }
     val field = @Composable { fieldModifier: Modifier ->
-        if (isDictating && dictation != null) {
-            DictationStrip(dictationState, onDismissError = dictation.onDismissError, modifier = fieldModifier)
+        if (nextLive != null) {
+            LiveDictationText(
+                base = QuoteMarks.plain(text),
+                live = nextLive,
+                onLineCount = { lines -> wrappedAt = ComposerStacking.wrappedAfter(wrappedAt, shownText, lines) },
+                modifier = fieldModifier,
+            )
+        } else if (isDictating && dictation != null) {
+            DictationStrip(
+                state = dictationState,
+                levels = dictation.levels,
+                elapsedMs = dictation.elapsedMs,
+                onDismissError = dictation.onDismissError,
+                modifier = fieldModifier,
+            )
         } else {
             Box(fieldModifier) {
                 EditorPartTap(EditorPart.COMPOSER_INPUT, Modifier.fillMaxWidth()) {
@@ -394,7 +418,7 @@ private class CaretTracker {
 private val COMPOSER_INSET = 6.dp
 private val FIELD_SIDE_INSET = 12.dp
 private val FIELD_VERTICAL_INSET = 12.dp
-private val FIELD_MIN_HEIGHT = 48.dp
+internal val FIELD_MIN_HEIGHT = 48.dp
 private val ACTION_SIZE = 48.dp
 private val SIDE_BUTTON_GAP = 6.dp
 

@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
+import dev.omma.md3agent.data.usage.UsageRow
 import kotlinx.coroutines.flow.Flow
 
 data class ChatSummary(
@@ -38,6 +39,20 @@ data class TokenStats(
     val total: Long get() = prompt + completion
 }
 
+data class SubagentRow(
+    val id: String,
+    val title: String,
+    val agentId: String?,
+    val modelId: String?,
+    val colorKey: String?,
+    val callId: String?,
+    val createdAt: Long,
+    val lastStatus: MessageStatus?,
+    val endedOnCalls: Boolean,
+    val startedAt: Long?,
+    val finishedAt: Long?,
+)
+
 data class MessageNode(val id: String, val parentId: String?, val createdAt: Long)
 
 data class MessageHit(
@@ -58,6 +73,7 @@ interface ChatDao {
              WHERE m.chatId = c.id AND m.role IN ('USER', 'ASSISTANT') AND m.content != ''
              ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage
         FROM chats c
+        WHERE c.parentChatId IS NULL
         ORDER BY c.pinnedAt IS NULL, c.pinnedAt DESC, c.updatedAt DESC
         """,
     )
@@ -77,6 +93,9 @@ interface ChatDao {
 
     @Query("SELECT * FROM chats WHERE id = :id")
     suspend fun get(id: String): ChatEntity?
+
+    @Query("SELECT * FROM chats")
+    suspend fun all(): List<ChatEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(chat: ChatEntity)
@@ -112,11 +131,13 @@ interface ChatDao {
     @Query(
         """
         SELECT c.id FROM chats c
-        WHERE c.title GLOB :query
+        WHERE c.parentChatId IS NULL AND (
+            c.title GLOB :query
             OR EXISTS (
                 SELECT 1 FROM messages m
                 WHERE m.chatId = c.id AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
             )
+        )
         """,
     )
     suspend fun search(query: String): List<String>
@@ -145,6 +166,31 @@ interface ChatDao {
     @Query("SELECT id FROM chats WHERE trashedAt IS NOT NULL AND trashedAt < :before")
     suspend fun trashedBefore(before: Long): List<String>
 
+    @Query("SELECT id FROM chats WHERE parentChatId = :chatId")
+    suspend fun children(chatId: String): List<String>
+
+    @Query("SELECT colorKey FROM chats WHERE parentChatId = :chatId AND colorKey IS NOT NULL ORDER BY createdAt ASC")
+    suspend fun subagentColors(chatId: String): List<String>
+
+    @Query("UPDATE chats SET parentCallId = :callId WHERE id = :id")
+    suspend fun setParentCall(id: String, callId: String?)
+
+    @Query(
+        """
+        SELECT c.id, c.title, c.agentId, c.modelId, c.colorKey, c.parentCallId AS callId, c.createdAt,
+            tail.status AS lastStatus,
+            tail.toolCallsJson IS NOT NULL AS endedOnCalls,
+            (SELECT MAX(m.createdAt) FROM messages m WHERE m.chatId = c.id AND m.role = 'USER') AS startedAt,
+            (SELECT MAX(m.finishedAt) FROM messages m WHERE m.chatId = c.id) AS finishedAt
+        FROM chats c LEFT JOIN messages tail ON tail.id = (
+            SELECT m.id FROM messages m WHERE m.chatId = c.id AND m.role = 'ASSISTANT' ORDER BY m.createdAt DESC LIMIT 1
+        )
+        WHERE c.parentChatId = :chatId
+        ORDER BY c.createdAt ASC, c.rowid ASC
+        """,
+    )
+    fun observeSubagents(chatId: String): Flow<List<SubagentRow>>
+
     @Query("SELECT id FROM chats WHERE trashedAt IS NOT NULL")
     suspend fun trashed(): List<String>
 
@@ -152,7 +198,7 @@ interface ChatDao {
         """
         SELECT m.id AS messageId, m.chatId, c.title AS chatTitle, m.role, m.createdAt, m.content
         FROM messages m JOIN chats c ON c.id = m.chatId
-        WHERE c.trashedAt IS NULL AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
+        WHERE c.trashedAt IS NULL AND c.parentChatId IS NULL AND m.role IN ('USER', 'ASSISTANT') AND m.content GLOB :query
         ORDER BY m.createdAt DESC
         LIMIT :limit OFFSET :offset
         """,
@@ -173,6 +219,12 @@ interface FolderDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(folder: FolderEntity)
+
+    @Query("SELECT * FROM folders")
+    suspend fun all(): List<FolderEntity>
+
+    @Upsert
+    suspend fun upsert(folder: FolderEntity)
 
     @Query("UPDATE folders SET name = :name, iconKey = :iconKey, colorKey = :colorKey WHERE id = :id")
     suspend fun update(id: String, name: String, iconKey: String?, colorKey: String?)
@@ -330,6 +382,15 @@ abstract class MessageDao {
         moveLeaf(chatId, keepId, at)
     }
 
+    @Query("DELETE FROM chats WHERE id = :id")
+    abstract suspend fun deleteChat(id: String)
+
+    @Transaction
+    open suspend fun replace(chat: ChatEntity, messages: List<MessageEntity>) {
+        deleteChat(chat.id)
+        fork(chat, messages)
+    }
+
     @Transaction
     open suspend fun fork(chat: ChatEntity, messages: List<MessageEntity>) {
         insertChat(chat)
@@ -339,7 +400,7 @@ abstract class MessageDao {
     @Query(
         """
         SELECT m.role, m.attachmentsJson, m.createdAt FROM messages m JOIN chats c ON c.id = m.chatId
-        WHERE m.attachmentsJson IS NOT NULL AND c.trashedAt IS NULL
+        WHERE m.attachmentsJson IS NOT NULL AND c.trashedAt IS NULL AND c.parentChatId IS NULL
         ORDER BY m.createdAt DESC
         """,
     )
@@ -362,6 +423,25 @@ abstract class MessageDao {
         """,
     )
     abstract fun observeTokenStats(since: Long): Flow<TokenStats>
+
+    /** Per-reply token rows for the usage screen; no price is stored, so cost is always null. */
+    @Query(
+        """
+        SELECT m.createdAt AS createdAt, m.modelId AS modelId,
+            COALESCE(m.promptTokens, 0) AS promptTokens,
+            COALESCE(m.completionTokens, 0) AS completionTokens,
+            m.cachedTokens AS cachedTokens,
+            CAST(NULL AS REAL) AS costUsd
+        FROM messages m JOIN chats c ON c.id = m.chatId
+        WHERE m.role = 'ASSISTANT' AND c.trashedAt IS NULL
+            AND (m.promptTokens IS NOT NULL OR m.completionTokens IS NOT NULL)
+        ORDER BY m.createdAt ASC
+        """,
+    )
+    abstract fun observeUsage(): Flow<List<UsageRow>>
+
+    @Query("UPDATE messages SET reasoningTraceJson = NULL WHERE chatId = :chatId")
+    abstract suspend fun clearReasoningTraces(chatId: String)
 }
 
 @Dao
@@ -383,6 +463,9 @@ interface MemoryDao {
 
     @Query("SELECT * FROM memories WHERE id = :id")
     suspend fun get(id: String): MemoryEntity?
+
+    @Query("SELECT * FROM memories")
+    suspend fun all(): List<MemoryEntity>
 
     @Upsert
     suspend fun upsert(memory: MemoryEntity)

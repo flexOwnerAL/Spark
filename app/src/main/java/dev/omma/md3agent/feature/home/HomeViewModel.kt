@@ -80,7 +80,7 @@ private data class Filters(val filter: ChatFilter, val selection: Set<String>)
 class HomeViewModel(
     private val chats: ChatRepository,
     private val settings: SettingsRepository,
-    runner: ConversationRunner,
+    private val runner: ConversationRunner,
     initialFilter: ChatFilter = ChatFilter.All,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : ViewModel() {
@@ -115,7 +115,7 @@ class HomeViewModel(
         collections,
         filters,
         settings.settings,
-        runner.activity,
+        runner.chatActivity,
     ) { all, (folders, projects), filters, current, activity ->
         val shown = filters.filter.takeUnless {
             (it is ChatFilter.Folder && folders.none { folder -> folder.id == it.id }) ||
@@ -179,10 +179,17 @@ class HomeViewModel(
 
     fun unarchive(chatIds: Set<String>) = update(chatIds) { chats.unarchive(it) }
 
-    fun deleteForever(chatIds: Set<String>) = update(chatIds) { chats.deleteForever(it) }
+    fun deleteForever(chatIds: Set<String>) = update(chatIds) {
+        stopReplies(it)
+        chats.deleteForever(it)
+    }
 
     fun emptyTrash() {
-        viewModelScope.launch { chats.emptyTrash() }
+        val trashed = state.value.visibleIds
+        viewModelScope.launch {
+            stopReplies(trashed)
+            chats.emptyTrash()
+        }
     }
 
     fun pin(chatIds: Set<String>) = update(chatIds) { chats.pin(it) }
@@ -196,6 +203,11 @@ class HomeViewModel(
             is HomeNotice.FolderDeleted -> viewModelScope.launch { chats.restoreFolder(notice.deleted) }
             is HomeNotice.ProjectDeleted -> viewModelScope.launch { chats.restoreProject(notice.deleted) }
         }
+    }
+
+    private suspend fun stopReplies(chatIds: Collection<String>) = chatIds.forEach {
+        runner.subagents.stopAll(it)
+        runner.cancelAndWait(it)
     }
 
     private fun update(chatIds: Set<String>, change: suspend (Set<String>) -> Unit) {

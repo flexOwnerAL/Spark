@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Expand_more
+import com.composables.icons.materialsymbols.rounded.Move_down
 import dev.omma.md3agent.R
 import dev.omma.md3agent.conversation.PromptAnswer
 import dev.omma.md3agent.data.settings.PhoneUseSettings
@@ -75,6 +76,7 @@ class PanelActions(
     val onDrag: (Offset) -> Unit,
     val onDragEnd: () -> Unit,
     val onInputFocus: (Boolean) -> Unit,
+    val onBackground: () -> Unit,
 )
 
 class BubbleActions(
@@ -119,7 +121,7 @@ fun PhonePanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column {
-                PanelHeader(state, collapsed, status, actions)
+                PanelHeader(state, collapsed, status, actions, canHide = settings.hasBackground && state.isStreaming)
                 AnimatedVisibility(
                     visible = !collapsed,
                     enter = expandVertically() + fadeIn(),
@@ -147,7 +149,7 @@ fun PhonePanel(
 }
 
 @Composable
-private fun PanelHeader(state: ChatUiState, collapsed: Boolean, status: String?, actions: PanelActions) {
+private fun PanelHeader(state: ChatUiState, collapsed: Boolean, status: String?, actions: PanelActions, canHide: Boolean) {
     val haptics = rememberHaptics()
     val chevron by animateFloatAsState(if (collapsed) 0f else HALF_TURN, label = "panel-chevron")
     Row(
@@ -172,6 +174,17 @@ private fun PanelHeader(state: ChatUiState, collapsed: Boolean, status: String?,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+        }
+        if (canHide) {
+            IconButton(
+                onClick = {
+                    haptics.tap()
+                    actions.onBackground()
+                },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(MaterialSymbols.Rounded.Move_down, contentDescription = stringResource(R.string.phone_use_to_background))
+            }
         }
         IconButton(
             onClick = {
@@ -209,6 +222,7 @@ private fun PlateLog(state: ChatUiState, modifier: Modifier) {
         items(state.messages.asReversed(), key = { it.id }) { item ->
             when (item) {
                 is ChatItem.User -> UserMessage(item)
+                is ChatItem.SubagentNotice, ChatItem.LoadEarlier -> Unit
                 is ChatItem.Reply -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item.parts.forEach { part ->
                         when (part) {

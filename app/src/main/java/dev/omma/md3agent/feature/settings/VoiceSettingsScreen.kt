@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,10 +38,12 @@ import com.composables.icons.materialsymbols.rounded.Assistant
 import com.composables.icons.materialsymbols.rounded.Graphic_eq
 import com.composables.icons.materialsymbols.rounded.Mic
 import com.composables.icons.materialsymbols.rounded.Record_voice_over
+import com.composables.icons.materialsymbols.rounded.Smartphone
 import com.composables.icons.materialsymbols.rounded.Translate
 import com.composables.icons.materialsymbols.rounded.Volume_up
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.InvokeInput
+import dev.omma.md3agent.data.settings.LOCAL_RECOGNITION_ID
 import dev.omma.md3agent.data.settings.RecognitionEngine
 import dev.omma.md3agent.data.settings.SpeakReplies
 import dev.omma.md3agent.data.settings.SpeechOutput
@@ -54,13 +57,13 @@ import dev.omma.md3agent.ui.components.appViewModel
 import dev.omma.md3agent.ui.haptics.clickHaptics
 
 @Composable
-fun VoiceSettingsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?) -> Unit) {
+fun VoiceSettingsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?) -> Unit, onOpenLocalSpeech: () -> Unit = {}) {
     val viewModel = appViewModel { SettingsViewModel(it.settings) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     SettingsScaffold(stringResource(R.string.settings_voice), onBack) { padding ->
         val voice = settings?.voice ?: return@SettingsScaffold
-        VoiceSettingsContent(voice, onEditProvider, viewModel::updateVoice, padding)
+        VoiceSettingsContent(voice, onEditProvider, onOpenLocalSpeech, viewModel::updateVoice, padding)
     }
 }
 
@@ -68,11 +71,16 @@ fun VoiceSettingsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?
 internal fun VoiceSettingsContent(
     voice: VoiceSettings,
     onEditProvider: (String?) -> Unit,
+    onOpenLocalSpeech: () -> Unit = {},
     onUpdate: ((VoiceSettings) -> VoiceSettings) -> Unit,
     padding: PaddingValues,
 ) {
+    val localModels = appViewModel { LocalSpeechViewModel(it.localSpeech) }
+    val localState by localModels.state.collectAsStateWithLifecycle()
     var editingLanguage by rememberSaveable { mutableStateOf(false) }
     val providerOptions = voice.providers.map { DropdownOption(it.id, it.name) }
+    val transcriptionOptions = listOf(DropdownOption(LOCAL_RECOGNITION_ID, stringResource(R.string.voice_local_title))) + providerOptions
+    val localSummary = stringResource(if (localState.rows.any { it.installed }) R.string.voice_local_summary_ready else R.string.voice_local_summary_empty)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = 32.dp),
@@ -80,6 +88,24 @@ internal fun VoiceSettingsContent(
     ) {
         item { SectionHeader(stringResource(R.string.voice_settings_section_providers), topPadding = 8.dp) }
         item { SectionCaption(stringResource(R.string.voice_settings_providers_hint)) }
+        item(key = "local-recognition") {
+            SettingCard(
+                icon = MaterialSymbols.Rounded.Smartphone,
+                title = stringResource(R.string.voice_local_title),
+                summary = localSummary,
+                summaryMaxLines = 1,
+                shape = ListItemDefaults.segmentedShapes(0, 1).shape,
+                selected = voice.usesLocalRecognition,
+                onClick = onOpenLocalSpeech,
+                trailing = {
+                    RadioButton(
+                        selected = voice.usesLocalRecognition,
+                        onClick = { onUpdate { it.copy(activeProviderId = LOCAL_RECOGNITION_ID, recognitionEngine = RecognitionEngine.PROVIDER) } },
+                        modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.88f),
+                    )
+                },
+            )
+        }
         voiceProviderItems(voice, onEditProvider)
 
         item { SectionHeader(stringResource(R.string.dictation_settings_section)) }
@@ -98,8 +124,8 @@ internal fun VoiceSettingsContent(
                 InputRow.PROVIDER -> MenuCard(
                     icon = MaterialSymbols.Rounded.Mic,
                     title = stringResource(R.string.voice_settings_transcription_provider),
-                    options = providerOptions,
-                    selected = voice.transcriptionProvider?.id,
+                    options = transcriptionOptions,
+                    selected = if (voice.usesLocalRecognition) LOCAL_RECOGNITION_ID else voice.transcriptionProvider?.id,
                     onSelect = { id -> onUpdate { it.copy(activeProviderId = id) } },
                     shape = shape,
                 )
@@ -169,7 +195,7 @@ private enum class InputRow {
     ENGINE, PROVIDER, LANGUAGE, INVOKE;
 
     companion object {
-        fun shownFor(voice: VoiceSettings) = entries.filter { it != PROVIDER || voice.providers.isNotEmpty() }
+        fun shownFor(voice: VoiceSettings) = entries
     }
 }
 
