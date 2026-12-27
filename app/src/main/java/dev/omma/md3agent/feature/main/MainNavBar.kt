@@ -118,7 +118,15 @@ fun MainNavBar(
             }
         }
         if (showNewChat) {
-            FloatingToolbarDefaults.VibrantFloatingActionButton(onClick = onNewChat) {
+            // Explicit size is load-bearing: VibrantFloatingActionButton
+            // applies fillMaxSize() internally, expecting the floating
+            // toolbar to hand it a tight slot. In this plain Row the
+            // constraints are loose (the whole screen), so without a size
+            // the button expands to fill the display.
+            FloatingToolbarDefaults.VibrantFloatingActionButton(
+                onClick = onNewChat,
+                modifier = Modifier.size(NEW_CHAT_BUTTON_SIZE),
+            ) {
                 Icon(
                     MaterialSymbols.Rounded.Edit_square,
                     contentDescription = stringResource(R.string.home_new_chat),
@@ -240,6 +248,9 @@ private fun TabButton(
 }
 
 private val TAB_GAP = 4.dp
+
+/** Matches the tab pill's height (12.dp padding around a ~40.dp button). */
+private val NEW_CHAT_BUTTON_SIZE = 64.dp
 
 private const val MIN_ICON_SCALE = 0.8f
 private const val MAX_ICON_SCALE = 1.3f
