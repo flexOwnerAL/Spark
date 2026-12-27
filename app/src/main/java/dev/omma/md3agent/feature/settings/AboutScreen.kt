@@ -36,6 +36,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Code
@@ -46,7 +48,9 @@ import com.composables.icons.materialsymbols.rounded.Package_2
 import com.composables.icons.materialsymbols.rounded.System_update
 import dev.omma.md3agent.BuildConfig
 import dev.omma.md3agent.R
+import dev.omma.md3agent.data.updates.UpdateInstallState
 import dev.omma.md3agent.data.updates.UpdateStatus
+import dev.omma.md3agent.feature.updates.UpdateInstallControls
 import dev.omma.md3agent.ui.components.SettingsScaffold
 import dev.omma.md3agent.ui.components.ShapeBadge
 import dev.omma.md3agent.ui.components.appViewModel
@@ -54,10 +58,14 @@ import dev.omma.md3agent.ui.components.groupedListColors
 
 @Composable
 fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
-    val viewModel = appViewModel { AboutViewModel(it.updates) }
+    val viewModel = appViewModel { AboutViewModel(it.updates, it.updateInstaller) }
     val check by viewModel.check.collectAsStateWithLifecycle()
+    val installState by viewModel.installState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val updateUrl = ((check as? UpdateCheck.Done)?.status as? UpdateStatus.Available)?.let { it.apkUrl ?: it.pageUrl }
+    val available = (check as? UpdateCheck.Done)?.status as? UpdateStatus.Available
+    // Returning from the unknown-sources settings continues the install;
+    // returning from the installer without a completed install re-offers it.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
     val links = listOf(
         AboutLink(MaterialSymbols.Rounded.Code, R.string.about_source, R.string.about_source_summary, SPARK_REPOSITORY_URL),
         AboutLink(MaterialSymbols.Rounded.Gavel, R.string.about_license, R.string.about_license_summary, "$SPARK_REPOSITORY_URL/blob/main/LICENSE"),
@@ -81,11 +89,28 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
                 Text(stringResource(R.string.about_author), style = MaterialTheme.typography.titleMediumEmphasized)
             }
             SegmentedListItem(
-                onClick = { if (updateUrl != null) context.openUrl(updateUrl) else viewModel.checkForUpdates() },
+                onClick = {
+                    // With a newer release known, the tap is the hot update itself:
+                    // download the APK here and hand it to the system installer.
+                    if (available != null) viewModel.startUpdate(available) else viewModel.checkForUpdates()
+                },
                 shapes = ListItemDefaults.segmentedShapes(1, total),
                 colors = groupedListColors(),
                 leadingContent = { ShapeBadge(MaterialSymbols.Rounded.System_update) },
-                supportingContent = { Text(updateSummary(check)) },
+                supportingContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(updateSummary(check))
+                        if (installState !is UpdateInstallState.Idle) {
+                            UpdateInstallControls(
+                                state = installState,
+                                onCancelDownload = viewModel::cancelDownload,
+                                onInstall = viewModel::installDownloaded,
+                                onGrantPermission = viewModel::grantInstallPermission,
+                                onRetry = viewModel::retryUpdate,
+                            )
+                        }
+                    }
+                },
                 trailingContent = if (check == UpdateCheck.Running) {
                     { LoadingIndicator(Modifier.size(32.dp)) }
                 } else {
@@ -93,7 +118,11 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
                 },
             ) {
                 Text(
-                    stringResource(if (updateUrl != null) R.string.about_update_download else R.string.about_check_updates),
+                    if (available != null) {
+                        stringResource(R.string.about_update_download, available.version)
+                    } else {
+                        stringResource(R.string.about_check_updates)
+                    },
                     style = MaterialTheme.typography.titleMediumEmphasized,
                 )
             }
@@ -147,7 +176,7 @@ private fun updateSummary(check: UpdateCheck): String = when (check) {
         is UpdateStatus.UpToDate -> stringResource(R.string.about_update_latest, status.latest)
         is UpdateStatus.Available -> stringResource(R.string.about_update_available, status.version)
         UpdateStatus.NotPublished -> stringResource(R.string.about_update_not_published)
-        UpdateStatus.Unreachable -> stringResource(R.string.about_update_unreachable)
+        is UpdateStatus.Unreachable -> stringResource(R.string.about_update_unreachable, status.reason)
     }
 }
 

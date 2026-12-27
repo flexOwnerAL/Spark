@@ -95,6 +95,16 @@ data class ChatUiState(
     val isImporting: Boolean = false,
     val look: ChatLook = ChatLook.Default,
     val focusItemId: String? = null,
+    /**
+     * False only for the placeholder state shown before the first settings
+     * emission. That placeholder carries the factory defaults (centred
+     * header, avatars on), so rendering it would flash a centred header and
+     * an avatar the user may have turned off. The chat screen holds the
+     * header / empty-state avatar / message list back until this is true;
+     * every real emission goes through withChatSettings, which sets it.
+     * Sample states in settings previews keep the default true.
+     */
+    val isSettingsLoaded: Boolean = true,
 ) {
     val isStarted: Boolean get() = chatId != null
 
@@ -176,7 +186,11 @@ class ChatViewModel(
             state.copy(projectName = projects.firstOrNull { it.id == state.projectId }?.name)
         }
         .combine(pending) { state, attached -> state.copy(pendingAttachments = attached.items, isImporting = attached.importing > 0) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ChatUiState(chatId = initialChatId))
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            ChatUiState(chatId = initialChatId, isSettingsLoaded = false),
+        )
 
     init {
         viewModelScope.launch {
@@ -313,6 +327,7 @@ class ChatViewModel(
         typing = chat.typing,
         appearance = chat.appearance,
         layout = chat.layout,
+        isSettingsLoaded = true,
     )
 
     private suspend fun ChatUiState.withSelection(selection: ModelSelection?, chat: ChatSettings): ChatUiState {

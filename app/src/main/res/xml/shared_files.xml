@@ -3,6 +3,8 @@
     <files-path name="attachments" path="attachments/" />
     <files-path name="workspace" path="workspace/" />
     <files-path name="uploads" path="uploads/" />
+    <!-- Downloaded update APKs handed to the system installer. -->
+    <files-path name="updates" path="updates/" />
     <cache-path name="remote-images" path="remote-images/" />
     <cache-path name="camera" path="camera/" />
 </paths>

@@ -128,8 +128,15 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
     val hasMessages = state.messages.isNotEmpty()
     val density = LocalDensity.current
     var composerHeight by remember { mutableStateOf(ComposerClearance) }
+    // The handoff flies the empty-state avatar into the first reply. With
+    // the agent avatar turned off (appearance.showAvatar) it must not play
+    // at all: previously the big avatar jumped across the screen on send
+    // and then vanished, because only the message-side avatar honoured
+    // the setting. Settings arrive atomically with the messages, so the
+    // value read here when hasMessages flips is the loaded one.
+    val showAgentAvatar = state.appearance.showAvatar
     LaunchedEffect(hasMessages) {
-        if (chatId == null && hasMessages && !knockout.isPlaying) handoff.play()
+        if (chatId == null && hasMessages && showAgentAvatar && !knockout.isPlaying) handoff.play()
     }
     val pickAttachment = rememberAttachPicker(viewModel::attach)
     val composerFocus = remember { FocusRequester() }
@@ -226,7 +233,10 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                 val overlayHeader = state.header != ChatHeaderStyle.CLASSIC
                 val headerClearance = chatHeaderClearance(state)
                 val topBar: @Composable (Modifier) -> Unit = { barModifier ->
-                    ChatTopBar(
+                    // Until settings load the state is factory defaults
+                    // (centred title, avatar on): rendering it flashes a
+                    // centred header + avatar over the user's own setup.
+                    if (state.isSettingsLoaded) ChatTopBar(
                         title = state.title.asString(),
                         state = state,
                         onBack = onBack,
@@ -253,7 +263,7 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                 ) { padding ->
                     Box(Modifier.fillMaxSize().chatBackground(state.appearance).padding(top = padding.calculateTopPadding()).imePadding().knockoutArea(knockout)) {
                         val isEmpty = state.messages.isEmpty()
-                        if (!isEmpty) {
+                        if (!isEmpty && state.isSettingsLoaded) {
                           CompositionLocalProvider(LocalChatGestures provides state.gestures) {
                             MessageList(
                                 modifier = Modifier.fillMaxSize().graphicsLayer {
@@ -283,7 +293,7 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                             )
                           }
                         }
-                        if (isEmpty || handoff.isActive) {
+                        if (state.isSettingsLoaded && (isEmpty || (handoff.isActive && showAgentAvatar))) {
                             EmptyConversation(
                                 Modifier.align(Alignment.Center).padding(top = headerClearance),
                                 interactive = isEmpty,
@@ -291,6 +301,7 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                 listeningLevel = dictation.listeningLevel(),
                                 knockout = knockout,
                                 handoff = handoff,
+                                showAvatar = showAgentAvatar,
                             )
                         }
                         val composerModifier = Modifier
@@ -507,17 +518,21 @@ fun EmptyConversation(
     listeningLevel: Float? = null,
     knockout: KnockoutStage? = null,
     handoff: AvatarHandoff? = null,
+    /** appearance.showAvatar: off means no agent avatar here either. */
+    showAvatar: Boolean = true,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        AgentAvatar(
-            isWorking = false,
-            size = avatarSize,
-            modifier = handoff?.avatarModifier() ?: Modifier,
-            interactive = interactive,
-            typing = typing,
-            listeningLevel = listeningLevel,
-            knockout = knockout,
-        )
+        if (showAvatar) {
+            AgentAvatar(
+                isWorking = false,
+                size = avatarSize,
+                modifier = handoff?.avatarModifier() ?: Modifier,
+                interactive = interactive,
+                typing = typing,
+                listeningLevel = listeningLevel,
+                knockout = knockout,
+            )
+        }
         Text(
             rememberGreeting(),
             style = style,

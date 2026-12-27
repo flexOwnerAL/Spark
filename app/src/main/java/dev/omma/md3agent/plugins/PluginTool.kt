@@ -54,12 +54,24 @@ class PluginTool(
 
     override val timeoutMs: Long = TOOL_TIMEOUT_MS
 
-    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome =
-        if (tool.isPrompt) {
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+        // Fail before any request/prompt with a message the model can act on,
+        // instead of silently filling a missing {placeholder} with "".
+        val missing = requiredParameters(tool).filter { name ->
+            val value = arguments[name]
+            value == null || (value is JsonPrimitive && value.contentOrNull.isNullOrBlank())
+        }
+        if (missing.isNotEmpty()) {
+            return ToolOutcome.error(
+                "Plugin tool \"${tool.name}\" needs ${missing.joinToString(", ") { "'$it'" }}",
+            )
+        }
+        return if (tool.isPrompt) {
             ToolOutcome(fillTemplate(tool.prompt, arguments, ::plainValue))
         } else {
             executeHttp(arguments)
         }
+    }
 
     private suspend fun executeHttp(arguments: JsonObject): ToolOutcome {
         if (!plugin.needsNetwork) return ToolOutcome.error("Plugin \"${plugin.name}\" has no network permission")
@@ -109,31 +121,7 @@ class PluginTool(
         return builder.build()
     }
 
-    /** Applies responsePath / responseFields and caps the result size. */
-    private fun narrow(body: String): String {
-        val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
-            ?: return body.take(MAX_RESULT_CHARS)
-        var element: JsonElement = parsed
-        if (tool.responsePath.isNotBlank()) {
-            for (segment in tool.responsePath.split('.')) {
-                element = when (val current = element) {
-                    is JsonObject -> current[segment] ?: return "No \"$segment\" in the response"
-                    is JsonArray -> current.getOrNull(segment.toIntOrNull() ?: -1)
-                        ?: return "No index \"$segment\" in the response"
-                    else -> return elementText(current)
-                }
-            }
-        }
-        if (tool.responseFields.isNotEmpty() && element is JsonObject) {
-            val picked = JsonObject(tool.responseFields.mapNotNull { field -> element[field]?.let { field to it } }.toMap())
-            if (picked.isNotEmpty()) element = picked
-        }
-        return elementText(element).take(MAX_RESULT_CHARS)
-    }
-
-    private fun elementText(element: JsonElement): String =
-        if (element is JsonPrimitive) element.contentOrNull ?: element.toString()
-        else prettyJson.encodeToString(JsonElement.serializer(), element)
+    private fun narrow(body: String): String = narrowPluginResponse(tool, body)
 
     private fun fillTemplate(template: String, arguments: JsonObject, render: (JsonElement?) -> String): String =
         PLACEHOLDER.replace(template) { match -> render(arguments[match.groupValues[1]]) }
@@ -169,14 +157,11 @@ class PluginTool(
 
     private companion object {
         val PLACEHOLDER = Regex("\\{([a-zA-Z_][a-zA-Z0-9_]*)}")
-        val json = Json { ignoreUnknownKeys = true }
-        val prettyJson = Json { prettyPrint = true }
         const val USER_AGENT = "SparkAndroid/0.9.9 (plugin tool)"
         const val CALL_TIMEOUT_MS = 10_000L
         const val TOOL_TIMEOUT_MS = 15_000L
         const val MAX_REDIRECTS = 3
         const val MAX_RESPONSE_BYTES = 256L * 1024
-        const val MAX_RESULT_CHARS = 8_000
         const val ERROR_EXCERPT_CHARS = 200
     }
 
@@ -217,3 +202,56 @@ class PluginTool(
         }
 }
 
+
+/** Parameter names the tool schema marks required. */
+internal fun requiredParameters(tool: PluginToolSpec): List<String> =
+    (tool.parameters["required"] as? JsonArray)
+        ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        .orEmpty()
+
+/**
+ * Applies responsePath / responseFields and caps the result size.
+ * responseFields keeps those keys of an object — or of every object in an
+ * array, so a list endpoint (search hits, items…) comes back as clean rows
+ * instead of the service's full payload.
+ */
+internal fun narrowPluginResponse(tool: PluginToolSpec, body: String): String {
+    val parsed = runCatching { PLUGIN_JSON.parseToJsonElement(body) }.getOrNull()
+        ?: return body.take(MAX_PLUGIN_RESULT_CHARS)
+    var element: JsonElement = parsed
+    if (tool.responsePath.isNotBlank()) {
+        for (segment in tool.responsePath.split('.')) {
+            element = when (val current = element) {
+                is JsonObject -> current[segment] ?: return "No \"$segment\" in the response"
+                is JsonArray -> current.getOrNull(segment.toIntOrNull() ?: -1)
+                    ?: return "No index \"$segment\" in the response"
+                else -> return pluginElementText(current)
+            }
+        }
+    }
+    if (tool.responseFields.isNotEmpty()) {
+        element = when (val current = element) {
+            is JsonObject -> pickFields(current, tool.responseFields)
+            is JsonArray -> JsonArray(
+                current.map { item ->
+                    if (item is JsonObject) pickFields(item, tool.responseFields) else item
+                },
+            )
+            else -> current
+        }
+    }
+    return pluginElementText(element).take(MAX_PLUGIN_RESULT_CHARS)
+}
+
+private fun pickFields(element: JsonObject, fields: List<String>): JsonObject {
+    val picked = JsonObject(fields.mapNotNull { field -> element[field]?.let { field to it } }.toMap())
+    return if (picked.isNotEmpty()) picked else element
+}
+
+private fun pluginElementText(element: JsonElement): String =
+    if (element is JsonPrimitive) element.contentOrNull ?: element.toString()
+    else PLUGIN_PRETTY_JSON.encodeToString(JsonElement.serializer(), element)
+
+private val PLUGIN_JSON = Json { ignoreUnknownKeys = true }
+private val PLUGIN_PRETTY_JSON = Json { prettyPrint = true }
+private const val MAX_PLUGIN_RESULT_CHARS = 8_000

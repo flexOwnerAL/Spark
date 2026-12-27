@@ -26,6 +26,6 @@ class UpdatePromptPolicyTest {
     @Test
     fun otherStatusesOfferNothing() {
         assertNull(UpdatePromptPolicy.offerFor(UpdateStatus.UpToDate("0.9.5"), ""))
-        assertNull(UpdatePromptPolicy.offerFor(UpdateStatus.Unreachable, ""))
+        assertNull(UpdatePromptPolicy.offerFor(UpdateStatus.Unreachable("test"), ""))
     }
 }

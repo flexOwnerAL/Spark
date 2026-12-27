@@ -17,6 +17,12 @@ data class InterfaceSettings(
     val activeCustomThemeId: String? = null,
     /** Pure-black surfaces in the dark theme (AMOLED). */
     val amoledBlack: Boolean = true,
+    /** Multiplier for every corner radius in the app (1 = the stock M3E shapes). */
+    val cornerScale: Float = 1f,
+    /** Multiplier for the whole app's text size, on top of the system font scale. */
+    val uiTextScale: Float = 1f,
+    /** Expressive (springy M3E) or standard Material motion. */
+    val motionStyle: MotionStyle = MotionStyle.EXPRESSIVE,
 ) {
     val activeCustomTheme: CustomTheme?
         get() = customThemes.firstOrNull { it.id == activeCustomThemeId }
@@ -53,6 +59,10 @@ data class InterfaceSettings(
     companion object {
         const val DEFAULT_HAPTIC_STRENGTH = 0.85f
         const val MIN_HAPTIC_STRENGTH = 0.2f
+        const val MIN_CORNER_SCALE = 0.4f
+        const val MAX_CORNER_SCALE = 1.6f
+        const val MIN_UI_TEXT_SCALE = 0.85f
+        const val MAX_UI_TEXT_SCALE = 1.3f
     }
 }
 
@@ -70,6 +80,9 @@ data class CustomTheme(
 /** How colourful the palettes derived from a seed are. */
 @Serializable
 enum class ThemePaletteStyle { TONAL_SPOT, VIBRANT, EXPRESSIVE, NEUTRAL, MONOCHROME }
+
+@Serializable
+enum class MotionStyle { EXPRESSIVE, STANDARD }
 
 @Serializable
 enum class SwipeAction { NONE, TRASH, ARCHIVE, MOVE }

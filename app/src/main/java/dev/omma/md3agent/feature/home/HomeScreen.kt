@@ -52,6 +52,7 @@ fun HomeScreen(
     onOpenChat: (chatId: String?) -> Unit,
     onOpenMessage: (chatId: String, messageId: String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenLibrary: () -> Unit = {},
     collection: ChatFilter? = null,
     onBack: () -> Unit = {},
     onOpenDrawer: () -> Unit = {},
@@ -150,6 +151,7 @@ fun HomeScreen(
                         onProjectMenu = { dialog = HomeDialog.ProjectMenu(it.id) },
                         onNewProject = { dialog = HomeDialog.NewProject() },
                         onNewChat = { onOpenChat(null) },
+                        onOpenLibrary = onOpenLibrary,
                     )
                     EmptyChats(Modifier.weight(1f))
                 }
@@ -188,6 +190,7 @@ fun HomeScreen(
                             onProjectMenu = { dialog = HomeDialog.ProjectMenu(it.id) },
                             onNewProject = { dialog = HomeDialog.NewProject() },
                             onNewChat = { onOpenChat(null) },
+                            onOpenLibrary = onOpenLibrary,
                         )
                     },
                 )

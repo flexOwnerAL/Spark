@@ -16,7 +16,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Auto_awesome
+import com.composables.icons.materialsymbols.rounded.Edit_square
 import com.composables.icons.materialsymbols.rounded.Palette
+import com.composables.icons.materialsymbols.rounded.Text_fields
 import com.composables.icons.materialsymbols.rounded.Swipe_left
 import com.composables.icons.materialsymbols.rounded.Swipe_right
 import com.composables.icons.materialsymbols.rounded.Translate
@@ -24,6 +27,7 @@ import com.composables.icons.materialsymbols.rounded.Tune
 import com.composables.icons.materialsymbols.rounded.Vibration
 import dev.omma.md3agent.R
 import dev.omma.md3agent.data.settings.InterfaceSettings
+import dev.omma.md3agent.data.settings.MotionStyle
 import dev.omma.md3agent.ui.components.DropdownOption
 import dev.omma.md3agent.ui.components.SectionHeader
 import dev.omma.md3agent.ui.components.appear
@@ -76,6 +80,45 @@ fun AppearanceScreen(onBack: () -> Unit) {
                         summary = stringResource(R.string.appearance_amoled_summary),
                         checked = current.ui.amoledBlack,
                         onCheckedChange = { value -> viewModel.updateInterface { it.copy(amoledBlack = value) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SliderCard(
+                        icon = MaterialSymbols.Rounded.Edit_square,
+                        title = stringResource(R.string.appearance_corners),
+                        summary = stringResource(R.string.appearance_corners_summary),
+                        value = current.ui.cornerScale,
+                        range = InterfaceSettings.MIN_CORNER_SCALE..InterfaceSettings.MAX_CORNER_SCALE,
+                        steps = CORNER_STEPS,
+                        valueLabel = { stringResource(R.string.appearance_percent_value, (it * PERCENT).roundToInt()) },
+                        onCommit = { value -> viewModel.updateInterface { it.copy(cornerScale = value) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SliderCard(
+                        icon = MaterialSymbols.Rounded.Text_fields,
+                        title = stringResource(R.string.appearance_ui_text),
+                        summary = stringResource(R.string.appearance_ui_text_summary),
+                        value = current.ui.uiTextScale,
+                        range = InterfaceSettings.MIN_UI_TEXT_SCALE..InterfaceSettings.MAX_UI_TEXT_SCALE,
+                        steps = UI_TEXT_STEPS,
+                        valueLabel = { stringResource(R.string.appearance_percent_value, (it * PERCENT).roundToInt()) },
+                        onCommit = { value -> viewModel.updateInterface { it.copy(uiTextScale = value) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    MenuCard(
+                        icon = MaterialSymbols.Rounded.Auto_awesome,
+                        title = stringResource(R.string.appearance_motion),
+                        options = listOf(
+                            DropdownOption(MotionStyle.EXPRESSIVE, stringResource(R.string.appearance_motion_expressive)),
+                            DropdownOption(MotionStyle.STANDARD, stringResource(R.string.appearance_motion_standard)),
+                        ),
+                        selected = current.ui.motionStyle,
+                        onSelect = { style -> viewModel.updateInterface { it.copy(motionStyle = style) } },
                         shape = shape,
                     )
                 }
@@ -159,3 +202,5 @@ fun AppearanceScreen(onBack: () -> Unit) {
 
 private const val PERCENT = 100
 private const val HAPTIC_STEPS = 7
+private const val CORNER_STEPS = 11
+private const val UI_TEXT_STEPS = 8

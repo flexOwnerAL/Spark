@@ -49,6 +49,7 @@ fun PluginsSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as App).container }
     val plugins by container.plugins.plugins.collectAsStateWithLifecycle()
+    val loadErrors by container.plugins.loadErrors.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
@@ -82,6 +83,14 @@ fun PluginsSettingsScreen(onBack: () -> Unit) {
         Column(Modifier.settingsPage(padding)) {
             SectionHeader(stringResource(R.string.plugins_section_installed), topPadding = 8.dp)
             SectionCaption(stringResource(R.string.plugins_hint))
+            loadErrors.forEach { error ->
+                Text(
+                    text = stringResource(R.string.plugins_broken, error),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                )
+            }
             status?.let { message ->
                 Text(
                     text = message,
@@ -220,9 +229,13 @@ private fun pluginSummary(plugin: InstalledPlugin): String {
         stringResource(R.string.plugins_permission_none)
     }
     val origin = if (plugin.builtIn) stringResource(R.string.plugins_built_in) else manifest.id
+    val postNote = manifest.tools
+        .takeIf { tools -> tools.any { it.isHttp && it.method.equals("POST", ignoreCase = true) } }
+        ?.let { stringResource(R.string.plugins_post_asks) }
     return listOf(
         manifest.description.takeIf { it.isNotBlank() },
         "v${manifest.version} · $origin · $permissions",
         stringResource(R.string.plugins_tools, tools),
+        postNote,
     ).filterNotNull().joinToString("\n")
 }

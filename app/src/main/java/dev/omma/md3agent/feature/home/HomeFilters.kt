@@ -35,6 +35,7 @@ import dev.omma.md3agent.data.db.ProjectEntity
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Add
 import com.composables.icons.materialsymbols.rounded.Edit_square
+import com.composables.icons.materialsymbols.rounded.Library_books
 import com.composables.icons.materialsymbols.rounded.Work
 import dev.omma.md3agent.ui.components.appear
 import dev.omma.md3agent.ui.components.boldColors
@@ -54,10 +55,11 @@ fun HomeFilters(
     onProjectMenu: (ProjectEntity) -> Unit = {},
     onNewProject: () -> Unit = {},
     onNewChat: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 4.dp)) {
         ChatSearch(onOpenChat, onOpenMessage)
-        ProjectChips(projects, filter, onFilter, onProjectMenu, onNewProject, onNewChat)
+        ProjectChips(projects, filter, onFilter, onProjectMenu, onNewProject, onNewChat, onOpenLibrary)
         if (folders.isNotEmpty()) FilterChips(folders, filter, onFilter, onFolderMenu)
     }
 }
@@ -70,9 +72,10 @@ private fun ProjectChips(
     onMenu: (ProjectEntity) -> Unit,
     onNewProject: () -> Unit,
     onNewChat: () -> Unit,
+    onOpenLibrary: () -> Unit,
 ) {
     // One row, one baseline: every chip is the same FolderChip height, so
-    // «Новый чат» sits exactly level with «Новый проект».
+    // «Новый чат» sits exactly level with «Новый проект» and «Библиотека».
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -107,6 +110,15 @@ private fun ProjectChips(
             onClick = onNewProject,
             accent = true,
             modifier = Modifier.appear((projects.size + 1) * CHIP_STAGGER_MS),
+        )
+        FolderChip(
+            label = stringResource(R.string.files_title),
+            look = null,
+            fallbackIcon = MaterialSymbols.Rounded.Library_books,
+            selected = false,
+            onClick = onOpenLibrary,
+            accent = true,
+            modifier = Modifier.appear((projects.size + 2) * CHIP_STAGGER_MS),
         )
     }
 }

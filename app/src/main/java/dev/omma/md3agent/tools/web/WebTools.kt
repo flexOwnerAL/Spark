@@ -47,7 +47,9 @@ class WebSearchTool(private val searcher: WebSearcher) : Tool {
     companion object {
         const val NAME = "web_search"
         private const val CACHE_TTL_MS = 5 * 60_000L
-        private const val TIMEOUT_MS = 30_000L
+        // The keyless chain budgets itself to ~26 s plus a suggestions
+        // last resort; this only bounds a pathological hang.
+        private const val TIMEOUT_MS = 40_000L
         private const val DEFAULT_RESULTS = 5
         private const val MAX_RESULTS = 10
     }

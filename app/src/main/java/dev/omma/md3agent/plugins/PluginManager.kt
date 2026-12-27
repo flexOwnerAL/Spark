@@ -53,6 +53,10 @@ class PluginManager(
     private val _plugins = MutableStateFlow<List<InstalledPlugin>>(emptyList())
     val plugins: StateFlow<List<InstalledPlugin>> = _plugins.asStateFlow()
 
+    /** Manifest files on disk that failed validation, "file: reason" — shown in settings instead of silently vanishing. */
+    private val _loadErrors = MutableStateFlow<List<String>>(emptyList())
+    val loadErrors: StateFlow<List<String>> = _loadErrors.asStateFlow()
+
     private val stateSerializer = MapSerializer(String.serializer(), PluginState.serializer())
 
     private val loadJob: Job = scope.launch { runCatching { load() }.onFailure { Log.w(TAG, "Plugin load failed", it) } }
@@ -132,6 +136,7 @@ class PluginManager(
     private suspend fun load() = withContext(Dispatchers.IO) {
         directory.mkdirs()
         val state = readState()
+        val errors = mutableListOf<String>()
         val installed = directory.listFiles { file -> file.name.endsWith(EXTENSION) }
             .orEmpty()
             .mapNotNull { file ->
@@ -144,8 +149,12 @@ class PluginManager(
                         builtIn = false,
                         source = saved?.source?.takeIf { it.isNotBlank() } ?: file.name,
                     )
-                }.onFailure { Log.w(TAG, "Skipping broken plugin ${file.name}", it) }.getOrNull()
+                }.onFailure { failure ->
+                    Log.w(TAG, "Skipping broken plugin ${file.name}", failure)
+                    errors += "${file.name}: ${failure.message ?: failure.javaClass.simpleName}"
+                }.getOrNull()
             }
+        _loadErrors.value = errors
         val builtIns = BuiltInPlugins.all.map { manifest ->
             InstalledPlugin(
                 manifest = manifest,
@@ -191,7 +200,7 @@ class PluginManager(
     }
 }
 
-/** Two examples that ship with the app: one http plugin, one prompt plugin. */
+/** Examples that ship with the app: http and prompt plugins, all keyless. */
 object BuiltInPlugins {
     private fun stringParams(vararg fields: Pair<String, String>) = buildJsonObject {
         put("type", "object")
@@ -274,7 +283,81 @@ object BuiltInPlugins {
         ),
     )
 
-    val all: List<PluginManifest> = listOf(github, writing)
+    val hackerNews = PluginManifest(
+        id = "spark.hackernews",
+        name = "Hacker News",
+        version = "1.0.0",
+        description = "Search Hacker News stories (Algolia index, no key)",
+        author = "Spark",
+        permissions = listOf(PluginManifest.PERMISSION_NETWORK),
+        tools = listOf(
+            PluginToolSpec(
+                name = "hacker_news_search",
+                description = "Searches Hacker News stories by words; returns title, link, points and comment count",
+                type = PluginToolSpec.TYPE_HTTP,
+                method = "GET",
+                url = "https://hn.algolia.com/api/v1/search?query={query}&tags=story&hitsPerPage=8",
+                responsePath = "hits",
+                responseFields = listOf("title", "url", "points", "num_comments", "author", "created_at"),
+                cacheTtlSeconds = 900,
+                parameters = stringParams("query" to "Words to search for, for example kotlin multiplatform"),
+            ),
+        ),
+    )
+
+    val study = PluginManifest(
+        id = "spark.study",
+        name = "Study helper",
+        version = "1.0.0",
+        description = "Flashcards and a quick quiz from any topic or text",
+        author = "Spark",
+        permissions = emptyList(),
+        tools = listOf(
+            PluginToolSpec(
+                name = "make_flashcards",
+                description = "Turn a topic or text into question/answer flashcards for memorising",
+                type = PluginToolSpec.TYPE_PROMPT,
+                prompt = "Make 10 flashcards from the material below. Format each as " +
+                    "\"Q: …\" on one line and \"A: …\" on the next, blank line between cards. " +
+                    "Short questions, one fact per card, same language as the material. " +
+                    "Reply with only the cards.\n\n{material}",
+                parameters = stringParams("material" to "Topic or text to turn into flashcards"),
+            ),
+            PluginToolSpec(
+                name = "quiz_me",
+                description = "Ask one quiz question at a time about a topic and check the answer",
+                type = PluginToolSpec.TYPE_PROMPT,
+                prompt = "Quiz the user about the topic below: ask exactly ONE question, " +
+                    "wait for their answer, say whether it is right and briefly why, " +
+                    "then ask the next, a little harder. Start now with question 1. " +
+                    "Use the language of the topic.\n\n{topic}",
+                parameters = stringParams("topic" to "Topic to quiz about, for example chess openings"),
+            ),
+        ),
+    )
+
+    val pokemon = PluginManifest(
+        id = "spark.pokemon",
+        name = "Pokémon",
+        version = "1.0.0",
+        description = "Pokémon facts from PokéAPI (no key)",
+        author = "Spark",
+        permissions = listOf(PluginManifest.PERMISSION_NETWORK),
+        tools = listOf(
+            PluginToolSpec(
+                name = "pokemon_lookup",
+                description = "Height, weight, base experience and abilities of a Pokémon by English name or number",
+                type = PluginToolSpec.TYPE_HTTP,
+                method = "GET",
+                url = "https://pokeapi.co/api/v2/pokemon/{name}",
+                responseFields = listOf("id", "name", "height", "weight", "base_experience", "abilities"),
+                cacheTtlSeconds = 86_400,
+                parameters = stringParams("name" to "English Pokémon name in lowercase, for example pikachu, or its number"),
+            ),
+        ),
+    )
+
+    val all: List<PluginManifest> = listOf(github, writing, hackerNews, study, pokemon)
 
     fun byId(id: String): PluginManifest? = all.firstOrNull { it.id == id }
 

@@ -60,6 +60,7 @@ import dev.omma.md3agent.data.settings.ChatHeaderOptions
 import dev.omma.md3agent.data.settings.ChatHeaderStyle
 import dev.omma.md3agent.data.settings.ContextDisplay
 import dev.omma.md3agent.data.settings.HeaderBackground
+import dev.omma.md3agent.data.settings.HeaderPart
 import dev.omma.md3agent.data.settings.HeaderShape
 import dev.omma.md3agent.data.settings.HeaderSize
 import dev.omma.md3agent.data.settings.HeaderTitleAlignment
@@ -272,9 +273,19 @@ private fun Modifier.headerFade(
 }
 
 @Composable
-internal fun HeaderBackButton(state: ChatUiState, onBack: () -> Unit, circle: Boolean = true) {
+internal fun HeaderBackButton(
+    state: ChatUiState,
+    onBack: () -> Unit,
+    circle: Boolean = true,
+    /**
+     * Keep a button-sized gap when the back button is hidden. Only wanted
+     * for a centred title (so it stays centred); with start alignment the
+     * gap would push the title away from the edge it was set to sit at.
+     */
+    reserveSpace: Boolean = true,
+) {
     if (!state.headerOptions.showBackButton) {
-        Spacer(Modifier.size(HEADER_BUTTON))
+        if (reserveSpace) Spacer(Modifier.size(HEADER_BUTTON))
         return
     }
     if (circle) {
@@ -305,13 +316,21 @@ internal fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) 
 /**
  * Right-hand side of a header: the chat avatar (tap = menu, long-press = look)
  * or a plain menu button, depending on the options. Renders a spacer when
- * both are off so a centred title stays centred.
+ * both are off so a centred title stays centred ([reserveSpace] off for
+ * start alignment, where the gap only steals title width). The layout
+ * editor's avatar scale/offset applies here, to the avatar only — never
+ * to the plain menu button, and in every header variant that uses this.
  */
 @Composable
-internal fun HeaderMenuButton(state: ChatUiState, actions: ChatMenuActions, circle: Boolean = true) {
+internal fun HeaderMenuButton(
+    state: ChatUiState,
+    actions: ChatMenuActions,
+    circle: Boolean = true,
+    reserveSpace: Boolean = true,
+) {
     val options = state.headerOptions
     if (!state.isStarted || (!options.showAvatar && !options.showMenuButton)) {
-        Spacer(Modifier.size(HEADER_BUTTON))
+        if (reserveSpace) Spacer(Modifier.size(HEADER_BUTTON))
         return
     }
     var open by rememberSaveable { mutableStateOf(false) }
@@ -319,6 +338,10 @@ internal fun HeaderMenuButton(state: ChatUiState, actions: ChatMenuActions, circ
         if (options.showAvatar) {
             Box(
                 Modifier
+                    .graphicsLayer {
+                        scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
+                        translationX = state.layout.avatarOffsetXDp.dp.toPx()
+                    }
                     .size(HEADER_BUTTON)
                     .clip(CircleShape)
                     .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).combinedClickable(
@@ -503,6 +526,14 @@ internal fun HeaderTitleText(title: String, state: ChatUiState, actions: ChatMen
 private fun ColumnAlignment(options: ChatHeaderOptions, forceCenter: Boolean = false): Alignment.Horizontal =
     if (forceCenter || options.titleAlignment == HeaderTitleAlignment.CENTER) Alignment.CenterHorizontally else Alignment.Start
 
+/** The one source of truth for header centring: the alignment setting. */
+internal fun ChatUiState.titleCentered(): Boolean =
+    headerOptions.titleAlignment == HeaderTitleAlignment.CENTER
+
+/** Layout-editor title shift, applied by every header variant. */
+internal fun Modifier.titleOffset(state: ChatUiState): Modifier =
+    graphicsLayer { translationX = state.layout.titleOffsetXDp.dp.toPx() }
+
 /** A detached card floating over the chat, with margins on every side. */
 @Composable
 internal fun FloatingChatHeader(
@@ -539,22 +570,37 @@ internal fun FloatingChatHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(SIDE_GAP),
             ) {
-                HeaderBackButton(state, onBack)
-                if (!state.isStarted) {
-                    NewChatTitleRow(title, state, actions)
-                } else {
-                    Column(Modifier.weight(1f), horizontalAlignment = ColumnAlignment(options)) {
-                        HeaderTitleText(title, state, actions, centered = options.titleAlignment == HeaderTitleAlignment.CENTER)
-                        HeaderSubtitleLine(state, actions)
+                val centered = state.titleCentered()
+                state.layout.normalizedOrder().forEach { part ->
+                    when (part) {
+                        HeaderPart.BACK -> HeaderBackButton(state, onBack, reserveSpace = centered)
+                        HeaderPart.MENU -> HeaderMenuButton(state, actions, reserveSpace = centered)
+                        HeaderPart.TITLE -> if (!state.isStarted) {
+                            NewChatTitleRow(title, state, actions)
+                        } else {
+                            Column(
+                                Modifier.weight(1f).titleOffset(state),
+                                horizontalAlignment = ColumnAlignment(options),
+                            ) {
+                                HeaderTitleText(title, state, actions, centered = centered)
+                                HeaderSubtitleLine(state, actions)
+                            }
+                        }
                     }
                 }
-                HeaderMenuButton(state, actions)
             }
         }
     }
 }
 
-/** Avatar, title and subtitle stacked in the middle; buttons in the corners. */
+/**
+ * Avatar, title and subtitle stacked; buttons in the corners. The stack
+ * sits in the middle only when the title alignment is CENTER (the
+ * default, so picking this style alone still centres it). With START
+ * alignment the stack moves to the left edge, after the back button —
+ * this variant used to force centring and ignore the alignment setting,
+ * so a header configured "at the edge" still rendered in the middle.
+ */
 @Composable
 internal fun CenteredChatHeader(
     title: String,
@@ -565,6 +611,7 @@ internal fun CenteredChatHeader(
     modifier: Modifier = Modifier,
 ) {
     val options = state.headerOptions
+    val centered = state.titleCentered()
     Box(
         modifier
             .fillMaxWidth()
@@ -575,12 +622,26 @@ internal fun CenteredChatHeader(
     ) {
         Box(Modifier.align(Alignment.CenterStart)) { HeaderBackButton(state, onBack) }
         Column(
-            Modifier.align(Alignment.Center).padding(horizontal = HEADER_BUTTON),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier
+                .align(if (centered) Alignment.Center else Alignment.CenterStart)
+                .padding(
+                    start = when {
+                        centered -> HEADER_BUTTON
+                        options.showBackButton -> HEADER_BUTTON + SIDE_GAP
+                        else -> 0.dp
+                    },
+                    end = HEADER_BUTTON,
+                )
+                .titleOffset(state),
+            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         ) {
             if (state.isStarted && options.showAvatar) {
                 Box(
                     Modifier
+                        .graphicsLayer {
+                            scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
+                            translationX = state.layout.avatarOffsetXDp.dp.toPx()
+                        }
                         .clip(CircleShape)
                         .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).combinedClickable(
                             onClickLabel = stringResource(R.string.chat_look_title),
@@ -593,7 +654,7 @@ internal fun CenteredChatHeader(
                 }
                 Spacer(Modifier.height(CENTERED_GAP))
             }
-            HeaderTitleText(title, state, actions, centered = true)
+            HeaderTitleText(title, state, actions, centered = centered)
             HeaderSubtitleLine(state, actions)
         }
         Box(Modifier.align(Alignment.CenterEnd)) {
@@ -614,7 +675,7 @@ internal fun MinimalChatHeader(
     modifier: Modifier = Modifier,
 ) {
     val options = state.headerOptions
-    val centered = options.titleAlignment == HeaderTitleAlignment.CENTER
+    val centered = state.titleCentered()
     Row(
         modifier
             .fillMaxWidth()
@@ -625,11 +686,23 @@ internal fun MinimalChatHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(SIDE_GAP),
     ) {
-        HeaderBackButton(state, onBack, circle = false)
-        Box(Modifier.weight(1f), contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart) {
-            HeaderTitleText(title, state, actions, centered = centered)
+        state.layout.normalizedOrder().forEach { part ->
+            when (part) {
+                HeaderPart.BACK -> HeaderBackButton(state, onBack, circle = false, reserveSpace = centered)
+                HeaderPart.MENU -> HeaderMenuButton(
+                    state.copy(headerOptions = options.copy(showAvatar = false)),
+                    actions,
+                    circle = false,
+                    reserveSpace = centered,
+                )
+                HeaderPart.TITLE -> Box(
+                    Modifier.weight(1f).titleOffset(state),
+                    contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
+                ) {
+                    HeaderTitleText(title, state, actions, centered = centered)
+                }
+            }
         }
-        HeaderMenuButton(state.copy(headerOptions = options.copy(showAvatar = false)), actions, circle = false)
     }
 }
 
@@ -644,7 +717,7 @@ internal fun LargeChatHeader(
     modifier: Modifier = Modifier,
 ) {
     val options = state.headerOptions
-    val centered = options.titleAlignment == HeaderTitleAlignment.CENTER
+    val centered = state.titleCentered()
     Column(
         modifier
             .fillMaxWidth()
@@ -656,7 +729,14 @@ internal fun LargeChatHeader(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             HeaderBackButton(state, onBack)
             Spacer(Modifier.weight(1f))
-            HeaderMenuButton(state, actions)
+            // With start alignment the avatar sits in the title row below;
+            // the corner keeps only the menu (it used to show the avatar
+            // twice). Centred, the title row has no avatar, so the corner
+            // button carries it as before.
+            HeaderMenuButton(
+                if (centered) state else state.copy(headerOptions = options.copy(showAvatar = false)),
+                actions,
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = LARGE_SIDE),
@@ -664,10 +744,25 @@ internal fun LargeChatHeader(
             horizontalArrangement = Arrangement.spacedBy(LARGE_GAP),
         ) {
             if (state.isStarted && options.showAvatar && !centered) {
-                ChatBadge(state.look, size = LARGE_AVATAR)
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
+                            translationX = state.layout.avatarOffsetXDp.dp.toPx()
+                        }
+                        .clip(CircleShape)
+                        .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).combinedClickable(
+                            onClickLabel = stringResource(R.string.chat_look_title),
+                            onLongClickLabel = stringResource(R.string.chat_look_title),
+                            onLongClick = actions.look,
+                            onClick = actions.look,
+                        ),
+                ) {
+                    ChatBadge(state.look, size = LARGE_AVATAR)
+                }
             }
             Column(
-                Modifier.weight(1f),
+                Modifier.weight(1f).titleOffset(state),
                 horizontalAlignment = ColumnAlignment(options),
             ) {
                 HeaderTitleText(title, state, actions, centered = centered, large = true)
@@ -723,17 +818,23 @@ private const val FADE_MID_SCALE = 0.32f
 private const val FLOATING_TAIL_SCALE = 0.55f
 
 /**
- * New-chat header content: title and the model chip on ONE row, left
- * aligned and vertically centred on the same baseline. The old layout put
+ * New-chat header content: title and the model chip on ONE row, vertically
+ * centred on the same baseline, aligned per the title-alignment setting
+ * (start = at the edge, centre = centred as a pair). The old layout put
  * the chip in the subtitle line under a centred title, so the chip sat
- * lower and to the right of the title and looked crooked.
+ * lower and to the right of the title and looked crooked; it also ignored
+ * the alignment setting entirely.
  */
 @Composable
 internal fun RowScope.NewChatTitleRow(title: String, state: ChatUiState, actions: ChatMenuActions) {
+    val centered = state.titleCentered()
     Row(
-        Modifier.weight(1f),
+        Modifier.weight(1f).titleOffset(state),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(
+            10.dp,
+            if (centered) Alignment.CenterHorizontally else Alignment.Start,
+        ),
     ) {
         Text(
             title,
@@ -741,7 +842,11 @@ internal fun RowScope.NewChatTitleRow(title: String, state: ChatUiState, actions
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (state.headerOptions.showModel) HeaderModelPart(state, actions)
+        if (state.headerOptions.showModel) {
+            Row(Modifier.graphicsLayer { translationX = state.layout.modelOffsetXDp.dp.toPx() }) {
+                HeaderModelPart(state, actions)
+            }
+        }
     }
 }
 

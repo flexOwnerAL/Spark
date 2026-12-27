@@ -51,6 +51,9 @@ import com.composables.icons.materialsymbols.rounded.Extension
 import com.composables.icons.materialsymbols.rounded.Celebration
 import com.composables.icons.materialsymbols.rounded.Dns
 import com.composables.icons.materialsymbols.rounded.Rocket_launch
+import com.composables.icons.materialsymbols.rounded.Package_2
+import com.composables.icons.materialsymbols.rounded.Library_books
+import com.composables.icons.materialsymbols.rounded.Eco
 import dev.omma.md3agent.R
 import dev.omma.md3agent.mcp.McpTool
 import dev.omma.md3agent.tools.AskUserTool
@@ -108,6 +111,9 @@ import dev.omma.md3agent.tools.utility.WikipediaTool
 import dev.omma.md3agent.tools.utility.IpLookupTool
 import dev.omma.md3agent.tools.utility.IssPositionTool
 import dev.omma.md3agent.tools.utility.SunriseSunsetTool
+import dev.omma.md3agent.tools.utility.AirQualityTool
+import dev.omma.md3agent.tools.utility.BookSearchTool
+import dev.omma.md3agent.tools.utility.PackageLookupTool
 import dev.omma.md3agent.plugins.PluginTool
 import dev.omma.md3agent.ui.text.UiText
 
@@ -189,6 +195,9 @@ object ToolCatalog {
         IpLookupTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Dns, R.string.tools_ip_title, R.string.tools_ip_summary),
         SunriseSunsetTool.NAME to known(ToolCategory.TIME, MaterialSymbols.Rounded.Partly_cloudy_day, R.string.tools_sunrise_title, R.string.tools_sunrise_summary),
         IssPositionTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Rocket_launch, R.string.tools_iss_title, R.string.tools_iss_summary),
+        AirQualityTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Eco, R.string.tools_air_title, R.string.tools_air_summary),
+        BookSearchTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Library_books, R.string.tools_book_title, R.string.tools_book_summary),
+        PackageLookupTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Package_2, R.string.tools_package_title, R.string.tools_package_summary),
         SaveNoteTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Edit_note, R.string.tools_save_note_title, R.string.tools_save_note_summary),
         ReadNotesTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Article, R.string.tools_read_notes_title, R.string.tools_read_notes_summary),
         DeleteNoteTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_remove, R.string.tools_delete_note_title, R.string.tools_delete_note_summary),

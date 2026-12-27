@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -172,10 +173,15 @@ internal fun ClassicChatBar(
         scrolledContainerColor = container,
     )
     val titleContent: @Composable () -> Unit = {
-        if (state.isStarted) {
-            StartedChatTitle(title, state, actions)
-        } else {
-            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Start alignment uses the plain TopAppBar below (title at the
+        // edge); only CENTER gets CenterAlignedTopAppBar. The layout
+        // editor's title shift applies either way.
+        Box(Modifier.titleOffset(state)) {
+            if (state.isStarted) {
+                StartedChatTitle(title, state, actions)
+            } else {
+                Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = headerContentColor(options), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
     val navigation: @Composable () -> Unit = { if (options.showBackButton) BackButton(onBack) }
@@ -224,7 +230,12 @@ private fun StartedChatTitle(title: String, state: ChatUiState, actions: ChatMen
             ChatBadge(
                 state.look,
                 size = BADGE_SIZE,
-                modifier = Modifier.clip(CircleShape).morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClickLabel = stringResource(R.string.chat_look_title), onClick = actions.look),
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
+                        translationX = state.layout.avatarOffsetXDp.dp.toPx()
+                    }
+                    .clip(CircleShape).morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClickLabel = stringResource(R.string.chat_look_title), onClick = actions.look),
             )
         }
         Column {

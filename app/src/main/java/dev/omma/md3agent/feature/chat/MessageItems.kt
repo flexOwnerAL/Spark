@@ -215,8 +215,11 @@ fun AssistantReply(
                     .then(if (clip != null) Modifier.clip(clip) else Modifier)
                     .alpha(if (awaitingAvatar) 0f else 1f),
             )
-        } else if (avatarHandoff != null) {
-            // Keep the handoff target in place even with the avatar hidden.
+        } else if (avatarHandoff?.isActive == true) {
+            // Only while a handoff is actually flying (it never starts
+            // when the avatar is off): keep its landing target in place.
+            // Otherwise reserve nothing — no invisible avatar-sized gap
+            // above the reply.
             Box((avatarHandoff.targetModifier()).size(avatarSize))
         }
         reply.parts.forEachIndexed { index, part ->

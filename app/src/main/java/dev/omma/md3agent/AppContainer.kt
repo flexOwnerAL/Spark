@@ -24,6 +24,7 @@ import dev.omma.md3agent.tools.chats.ListChatsTool
 import dev.omma.md3agent.tools.chats.ReadChatTool
 import dev.omma.md3agent.tools.chats.SearchMessagesTool
 import dev.omma.md3agent.data.updates.UpdateChecker
+import dev.omma.md3agent.data.updates.UpdateInstallController
 import dev.omma.md3agent.data.chat.ChatRepository
 import dev.omma.md3agent.data.db.AppDatabase
 import dev.omma.md3agent.data.memory.MemoryStore
@@ -102,6 +103,9 @@ import dev.omma.md3agent.tools.utility.NewsHeadlinesTool
 import dev.omma.md3agent.tools.utility.PublicHolidaysTool
 import dev.omma.md3agent.tools.utility.SunriseSunsetTool
 import dev.omma.md3agent.tools.utility.WikipediaTool
+import dev.omma.md3agent.tools.utility.AirQualityTool
+import dev.omma.md3agent.tools.utility.BookSearchTool
+import dev.omma.md3agent.tools.utility.PackageLookupTool
 import dev.omma.md3agent.tools.utility.ConvertCurrencyTool
 import dev.omma.md3agent.tools.utility.ConvertUnitsTool
 import dev.omma.md3agent.tools.utility.DateTimeTool
@@ -258,6 +262,9 @@ class AppContainer(context: Context) {
             IpLookupTool(httpClients),
             SunriseSunsetTool(httpClients),
             IssPositionTool(httpClients),
+            AirQualityTool(httpClients),
+            BookSearchTool(httpClients),
+            PackageLookupTool(httpClients),
             SaveNoteTool(deviceFiles),
             ReadNotesTool(deviceFiles),
             DeleteNoteTool(deviceFiles),
@@ -283,6 +290,9 @@ class AppContainer(context: Context) {
     }
 
     val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME)
+
+    /** Shared hot-update download/install state for the About screen and the update prompt. */
+    val updateInstaller = UpdateInstallController(appContext, httpClients, updates, applicationScope)
 
     val approvals = ToolApprovals()
 

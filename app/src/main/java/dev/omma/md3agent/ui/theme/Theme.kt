@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.omma.md3agent.App
 import dev.omma.md3agent.data.settings.InterfaceSettings
+import dev.omma.md3agent.data.settings.MotionStyle
 import dev.omma.md3agent.data.settings.ThemeMode
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -49,11 +50,16 @@ fun AssistantTheme(content: @Composable () -> Unit) {
         if (darkTheme && ui.amoledBlack) with(SeedColors) { scheme.amoled() } else scheme
     }
     val scheme = target.animated()
+    val shapes = remember(ui.cornerScale) { assistantShapes(ui.cornerScale) }
+    val typography = remember(ui.uiTextScale) { assistantTypography(ui.uiTextScale) }
     MaterialExpressiveTheme(
         colorScheme = scheme,
-        motionScheme = MotionScheme.expressive(),
-        shapes = AssistantShapes,
-        typography = AssistantTypography,
+        motionScheme = when (ui.motionStyle) {
+            MotionStyle.EXPRESSIVE -> MotionScheme.expressive()
+            MotionStyle.STANDARD -> MotionScheme.standard()
+        },
+        shapes = shapes,
+        typography = typography,
     ) {
         // MaterialTheme alone does not set LocalContentColor (only Surface
         // does), so any Text/Icon drawn straight on a background modifier

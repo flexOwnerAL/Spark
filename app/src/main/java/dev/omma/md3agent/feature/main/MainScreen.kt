@@ -80,7 +80,7 @@ fun MainScreen(
         scope.launch { drawerState.close() }
         onOpenCollection(filter)
     }
-    val updatePrompt = appViewModel { UpdatePromptViewModel(it.updates, it.settings) }
+    val updatePrompt = appViewModel { UpdatePromptViewModel(it.updates, it.settings, it.updateInstaller) }
     val updateOffer by updatePrompt.offer.collectAsStateWithLifecycle()
     var expanded by rememberSaveable { mutableStateOf(true) }
     val thresholdPx = with(LocalDensity.current) { COLLAPSE_DISTANCE.toPx() }
@@ -104,7 +104,7 @@ fun MainScreen(
 
     BackHandler(enabled = tab != MainTab.CHATS) { open(MainTab.CHATS) }
 
-    updateOffer?.let { UpdatePromptDialog(it, updatePrompt::dismiss) }
+    updateOffer?.let { UpdatePromptDialog(it, updatePrompt) }
 
     CompositionLocalProvider(LocalTabReselects provides reselects) {
         ModalNavigationDrawer(
@@ -137,6 +137,7 @@ fun MainScreen(
                             onOpenChat = onOpenChat,
                             onOpenMessage = onOpenMessage,
                             onOpenSettings = { open(MainTab.SETTINGS) },
+                            onOpenLibrary = { open(MainTab.FILES) },
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                         )
                         MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia)

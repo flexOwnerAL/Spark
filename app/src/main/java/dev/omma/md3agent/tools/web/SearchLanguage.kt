@@ -38,9 +38,11 @@ internal object SearchLanguage {
     fun duckDuckGoRegion(locale: Locale): String? = DUCKDUCKGO_REGIONS[primary(locale)]
 
     /**
-     * Bing market (`mkt=ru-RU`). Never use `setlang` instead: checked live
-     * 2026-12-27, `setlang=ru` makes Bing RSS answer an empty feed (0 items)
-     * for a Russian query, while `mkt=ru-RU` returns the full 10.
+     * Bing market (`mkt=ru-RU`). Which locale parameter works depends on
+     * the IP: re-checked 2026-12-27, `mkt=ru-RU&cc=RU` returned unrelated
+     * junk (and nothing on the user's IP) while `setlang=ru` returned the
+     * correct feed. WebSearcher therefore tries setlang, then mkt/cc,
+     * then no locale, behind a relevance filter.
      */
     fun bingMarket(locale: Locale): String? {
         val language = primary(locale)

@@ -2,7 +2,10 @@ package dev.omma.md3agent.plugins
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -133,7 +136,14 @@ object PluginManifests {
             throw PluginException("Plugin id \"${manifest.id}\" must look like dev.example.plugin")
         }
         if (manifest.name.isBlank() || manifest.name.length > 80) throw PluginException("Plugin name is missing or too long")
+        if (!manifest.version.matches(versionPattern)) {
+            throw PluginException("Plugin version \"${manifest.version}\" must look like 1.0.0")
+        }
         if (manifest.description.length > 500) throw PluginException("Plugin description is too long")
+        if (manifest.author.length > 80) throw PluginException("Plugin author is too long")
+        if (manifest.permissions.distinct().size != manifest.permissions.size) {
+            throw PluginException("Plugin permissions must not repeat")
+        }
         val unknown = manifest.permissions.filter { it !in PluginManifest.KNOWN_PERMISSIONS }
         if (unknown.isNotEmpty()) throw PluginException("Unknown permissions: ${unknown.joinToString(", ")}")
         if (manifest.tools.isEmpty()) throw PluginException("Plugin declares no tools")
@@ -153,6 +163,7 @@ object PluginManifests {
             throw PluginException("Tool \"${tool.name}\" needs a short description")
         }
         val declared = declaredParameters(tool)
+        validateResponseShaping(tool)
         when {
             tool.isHttp -> {
                 if (!manifest.needsNetwork) {
@@ -162,15 +173,31 @@ object PluginManifests {
                     throw PluginException("Tool \"${tool.name}\": only GET and POST are allowed")
                 }
                 validateUrlTemplate(tool)
-                tool.headers.keys.forEach { header ->
+                if (tool.headers.size > MAX_HEADERS) {
+                    throw PluginException("Tool \"${tool.name}\" declares more than $MAX_HEADERS headers")
+                }
+                tool.headers.forEach { (header, value) ->
+                    if (!header.matches(headerNamePattern)) {
+                        throw PluginException("Tool \"${tool.name}\": \"$header\" is not a valid header name")
+                    }
                     if (header.lowercase() in forbiddenHeaders) {
                         throw PluginException("Tool \"${tool.name}\": header \"$header\" is not allowed")
                     }
+                    if (value.length > MAX_HEADER_VALUE_CHARS || value.any { it == '\r' || it == '\n' }) {
+                        throw PluginException("Tool \"${tool.name}\": header \"$header\" value is too long or contains a line break")
+                    }
+                }
+                if (tool.body.length > MAX_BODY_CHARS) {
+                    throw PluginException("Tool \"${tool.name}\" body template is longer than $MAX_BODY_CHARS characters")
                 }
                 if (tool.cacheTtlSeconds !in 0..MAX_CACHE_TTL_SECONDS) {
                     throw PluginException("Tool \"${tool.name}\": cacheTtlSeconds is out of range")
                 }
-                checkPlaceholders(tool, tool.url + "\n" + tool.body, declared)
+                checkPlaceholders(
+                    tool,
+                    tool.url + "\n" + tool.body + "\n" + tool.headers.values.joinToString("\n"),
+                    declared,
+                )
             }
             tool.isPrompt -> {
                 if (tool.prompt.isBlank() || tool.prompt.length > MAX_PROMPT_CHARS) {
@@ -183,9 +210,58 @@ object PluginManifests {
     }
 
     private fun declaredParameters(tool: PluginToolSpec): Set<String> {
+        val schemaType = (tool.parameters["type"] as? JsonPrimitive)?.contentOrNull
+        if (schemaType != null && schemaType != "object") {
+            throw PluginException("Tool \"${tool.name}\" parameters type must be \"object\", not \"$schemaType\"")
+        }
         val properties = tool.parameters["properties"] as? JsonObject
             ?: throw PluginException("Tool \"${tool.name}\" parameters must be a JSON schema with \"properties\"")
+        properties.forEach { (name, schema) ->
+            val property = schema as? JsonObject
+                ?: throw PluginException("Tool \"${tool.name}\" parameter \"$name\" must be a schema object like {\"type\": \"string\"}")
+            val type = (property["type"] as? JsonPrimitive)?.contentOrNull
+            if (type != null && type !in KNOWN_PARAMETER_TYPES) {
+                throw PluginException(
+                    "Tool \"${tool.name}\" parameter \"$name\" has unknown type \"$type\" " +
+                        "(use ${KNOWN_PARAMETER_TYPES.joinToString(", ")})",
+                )
+            }
+        }
+        val required = (tool.parameters["required"] as? JsonArray)
+            ?.map { (it as? JsonPrimitive)?.contentOrNull }
+        if (tool.parameters.containsKey("required") && (required == null || required.any { it == null })) {
+            throw PluginException("Tool \"${tool.name}\" required must be a list of parameter names")
+        }
+        val requiredNames = required.orEmpty().filterNotNull()
+        if (requiredNames.distinct().size != requiredNames.size) {
+            throw PluginException("Tool \"${tool.name}\" required lists a parameter twice")
+        }
+        val missing = requiredNames.filter { it !in properties.keys }
+        if (missing.isNotEmpty()) {
+            throw PluginException(
+                "Tool \"${tool.name}\" requires undeclared parameters: ${missing.joinToString(", ")}",
+            )
+        }
         return properties.keys
+    }
+
+    private fun validateResponseShaping(tool: PluginToolSpec) {
+        if (tool.responsePath.isNotBlank() &&
+            !tool.responsePath.split('.').all { it.matches(fieldNamePattern) }
+        ) {
+            throw PluginException(
+                "Tool \"${tool.name}\" responsePath \"${tool.responsePath}\" must be a dot path like \"data.items\"",
+            )
+        }
+        if (tool.responseFields.size > MAX_RESPONSE_FIELDS) {
+            throw PluginException("Tool \"${tool.name}\" keeps more than $MAX_RESPONSE_FIELDS response fields")
+        }
+        if (tool.responseFields.distinct().size != tool.responseFields.size) {
+            throw PluginException("Tool \"${tool.name}\" responseFields must not repeat")
+        }
+        tool.responseFields.firstOrNull { !it.matches(fieldNamePattern) }?.let { field ->
+            throw PluginException("Tool \"${tool.name}\" response field \"$field\" is not a plain field name")
+        }
     }
 
     private fun checkPlaceholders(tool: PluginToolSpec, template: String, declared: Set<String>) {
@@ -208,6 +284,10 @@ object PluginManifests {
         val probe = placeholder.replace(tool.url, "x").toHttpUrlOrNull()
             ?: throw PluginException("Tool \"${tool.name}\" url is not a valid address")
         if (probe.scheme != "https") throw PluginException("Tool \"${tool.name}\" url must be https")
+        if (probe.username.isNotEmpty() || probe.password.isNotEmpty()) {
+            throw PluginException("Tool \"${tool.name}\" url must not embed a username or password")
+        }
+        if ('#' in tool.url) throw PluginException("Tool \"${tool.name}\" url must not contain a #fragment")
         if (!isPublicHost(probe.host)) {
             throw PluginException("Tool \"${tool.name}\" points at a local or private address (${probe.host})")
         }
@@ -236,6 +316,14 @@ object PluginManifests {
         return lower.contains('.')
     }
 
+    private val versionPattern = Regex("[0-9]+(\\.[0-9]+)*(-[0-9A-Za-z.]+)?")
+    private val headerNamePattern = Regex("[A-Za-z0-9-]+")
+    private val fieldNamePattern = Regex("[A-Za-z0-9_-]+")
+    private val KNOWN_PARAMETER_TYPES = setOf("string", "number", "integer", "boolean", "array", "object")
     private const val MAX_PROMPT_CHARS = 4_000
+    private const val MAX_BODY_CHARS = 8_000
+    private const val MAX_HEADERS = 10
+    private const val MAX_HEADER_VALUE_CHARS = 500
+    private const val MAX_RESPONSE_FIELDS = 30
     private const val MAX_CACHE_TTL_SECONDS = 24 * 60 * 60L
 }

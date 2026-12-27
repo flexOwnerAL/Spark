@@ -112,6 +112,7 @@ internal fun ChatAppearancePreview(chat: ChatSettings, modifier: Modifier = Modi
         headerOptions = chat.headerOptions,
         contextDisplay = chat.contextDisplay,
         appearance = appearance,
+        layout = chat.layout,
     )
     Surface(
         shape = MaterialTheme.shapes.extraLarge,

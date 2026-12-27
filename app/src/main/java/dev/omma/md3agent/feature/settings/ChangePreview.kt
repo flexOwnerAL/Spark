@@ -77,6 +77,10 @@ import dev.omma.md3agent.ui.theme.AccentColors
 import dev.omma.md3agent.ui.theme.BrandColors
 import dev.omma.md3agent.ui.theme.DynamicColorSupport
 import dev.omma.md3agent.ui.theme.SeedColors
+import dev.omma.md3agent.ui.theme.assistantShapes
+import dev.omma.md3agent.ui.theme.assistantTypography
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -96,8 +100,21 @@ internal fun AppearanceChangePreview(ui: InterfaceSettings, chat: ChatSettings, 
         state,
         labels,
         modifier,
-        before = { MiniChat(chat, schemeFor(before), state.changes, Modifier.fillMaxWidth()) },
-        after = { MiniChat(chat, schemeFor(state.after ?: ui), state.changes, Modifier.fillMaxWidth()) },
+        before = {
+            MiniChat(
+                chat, schemeFor(before), state.changes, Modifier.fillMaxWidth(),
+                shapes = assistantShapes(before.cornerScale),
+                typography = assistantTypography(before.uiTextScale),
+            )
+        },
+        after = {
+            val afterUi = state.after ?: ui
+            MiniChat(
+                chat, schemeFor(afterUi), state.changes, Modifier.fillMaxWidth(),
+                shapes = assistantShapes(afterUi.cornerScale),
+                typography = assistantTypography(afterUi.uiTextScale),
+            )
+        },
     )
 }
 
@@ -286,7 +303,14 @@ private fun PreviewCaption(text: String) {
  * so the sample header stays inert.
  */
 @Composable
-private fun MiniChat(chat: ChatSettings, scheme: ColorScheme?, restartKey: Int, modifier: Modifier = Modifier) {
+private fun MiniChat(
+    chat: ChatSettings,
+    scheme: ColorScheme?,
+    restartKey: Int,
+    modifier: Modifier = Modifier,
+    shapes: Shapes? = null,
+    typography: Typography? = null,
+) {
     val appearance = chat.appearance
     val now = remember { System.currentTimeMillis() }
     val userText = stringResource(R.string.preview_sample_user)
@@ -302,11 +326,12 @@ private fun MiniChat(chat: ChatSettings, scheme: ColorScheme?, restartKey: Int, 
         headerOptions = chat.headerOptions,
         contextDisplay = chat.contextDisplay,
         appearance = appearance,
+        layout = chat.layout,
     )
-    val typography = MaterialTheme.typography
-    val shapes = MaterialTheme.shapes
+    val typography = typography ?: MaterialTheme.typography
+    val shapes = shapes ?: MaterialTheme.shapes
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = shapes.large,
         color = scheme?.surface ?: MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier,
@@ -426,6 +451,17 @@ private fun describeInterfaceChange(before: InterfaceSettings, after: InterfaceS
     }
     if (before.amoledBlack != after.amoledBlack) {
         labels += "${stringResource(R.string.change_amoled)}: ${onOff(before.amoledBlack)} → ${onOff(after.amoledBlack)}"
+    }
+    if (before.cornerScale != after.cornerScale) {
+        labels += "${stringResource(R.string.change_corners)}: " +
+            "${(before.cornerScale * 100).roundToInt()}% → ${(after.cornerScale * 100).roundToInt()}%"
+    }
+    if (before.uiTextScale != after.uiTextScale) {
+        labels += "${stringResource(R.string.change_ui_text)}: " +
+            "${(before.uiTextScale * 100).roundToInt()}% → ${(after.uiTextScale * 100).roundToInt()}%"
+    }
+    if (before.motionStyle != after.motionStyle) {
+        labels += stringResource(R.string.change_motion)
     }
     if (before.swipeRight != after.swipeRight || before.swipeLeft != after.swipeLeft) {
         labels += stringResource(R.string.change_swipe)
