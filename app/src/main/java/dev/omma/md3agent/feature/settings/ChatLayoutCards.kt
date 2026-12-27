@@ -53,8 +53,6 @@ internal fun CardGroupScope.layoutCards(
     offset(R.string.layout_header_offset, layout.headerOffsetXDp) { layout.copy(headerOffsetXDp = it) }
     offset(R.string.layout_title_offset, layout.titleOffsetXDp) { layout.copy(titleOffsetXDp = it) }
     offset(R.string.layout_model_offset, layout.modelOffsetXDp) { layout.copy(modelOffsetXDp = it) }
-    scale(R.string.layout_avatar_scale, layout.avatarScale) { layout.copy(avatarScale = it) }
-    offset(R.string.layout_avatar_offset, layout.avatarOffsetXDp) { layout.copy(avatarOffsetXDp = it) }
     scale(R.string.layout_messages_scale, layout.messagesScale) { layout.copy(messagesScale = it) }
     offset(R.string.layout_messages_offset, layout.messagesOffsetXDp) { layout.copy(messagesOffsetXDp = it) }
     scale(R.string.layout_composer_scale, layout.composerScale) { layout.copy(composerScale = it) }

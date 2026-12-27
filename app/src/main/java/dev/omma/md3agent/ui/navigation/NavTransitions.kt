@@ -13,7 +13,10 @@ import androidx.navigation.NavBackStackEntry
 
 internal object NavTransitions {
     const val DURATION_MS = 400
-    private const val PARALLAX_DIVISOR = 10
+    // A tenth of the width read as a fade with a nudge; a sixth gives the
+    // opening screen a visible slide while keeping the parallax feel.
+    // Closing is handled by BackMotion (slide + fade over the commit).
+    private const val PARALLAX_DIVISOR = 6
     private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
     private fun <T> motion() = tween<T>(DURATION_MS, easing = Emphasized)

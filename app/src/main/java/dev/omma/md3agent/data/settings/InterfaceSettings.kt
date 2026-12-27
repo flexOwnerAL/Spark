@@ -10,7 +10,11 @@ data class InterfaceSettings(
     val swipeRight: SwipeAction = SwipeAction.TRASH,
     val swipeLeft: SwipeAction = SwipeAction.ARCHIVE,
     val lastUpdateCheckAt: Long = 0,
+    /** Last failed background check; retries wait out a shorter interval. */
+    val lastUpdateCheckFailedAt: Long = 0,
     val dismissedUpdateVersion: String = "",
+    /** Quiet background update check on launch (banner, never a dialog). */
+    val autoUpdateCheck: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val themeAccent: ThemeAccent = ThemeAccent.SPARK,
     /** Saved user themes; the active one (if any) wins over [themeAccent]. */

@@ -18,6 +18,19 @@ class UpdatePromptPolicyTest {
     }
 
     @Test
+    fun failedCheckRetriesAfterAnHourNotEveryLaunch() {
+        val failed = 1_000_000L
+        // No successful check yet, but the failure an hour ago still throttles.
+        assertFalse(UpdatePromptPolicy.shouldCheck(failed + 59 * 60_000L, 0, failed))
+        assertTrue(UpdatePromptPolicy.shouldCheck(failed + 60 * 60_000L, 0, failed))
+    }
+
+    @Test
+    fun disabledNeverChecks() {
+        assertFalse(UpdatePromptPolicy.shouldCheck(Long.MAX_VALUE / 2, 0, 0, enabled = false))
+    }
+
+    @Test
     fun offersAnAvailableVersionOnce() {
         assertEquals(available, UpdatePromptPolicy.offerFor(available, ""))
         assertNull(UpdatePromptPolicy.offerFor(available, "0.9.6"))

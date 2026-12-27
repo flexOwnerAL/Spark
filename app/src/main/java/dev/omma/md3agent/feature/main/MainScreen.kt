@@ -1,6 +1,12 @@
 package dev.omma.md3agent.feature.main
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -45,6 +51,7 @@ import dev.omma.md3agent.feature.settings.SettingsScreen
 import dev.omma.md3agent.ui.components.appViewModel
 import dev.omma.md3agent.ui.components.bottomEdgeFade
 import dev.omma.md3agent.ui.navigation.LaunchTarget
+import dev.omma.md3agent.data.updates.UpdateStatus
 import dev.omma.md3agent.ui.haptics.rememberHaptics
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
@@ -86,6 +93,10 @@ fun MainScreen(
     }
     val updatePrompt = appViewModel { UpdatePromptViewModel(it.updates, it.settings, it.updateInstaller) }
     val updateOffer by updatePrompt.offer.collectAsStateWithLifecycle()
+    val updateDialogOpen by updatePrompt.dialogOpen.collectAsStateWithLifecycle()
+    // Kept for the banner's exit animation after the offer is dismissed.
+    var lastUpdateOffer by remember { mutableStateOf<UpdateStatus.Available?>(null) }
+    LaunchedEffect(updateOffer) { if (updateOffer != null) lastUpdateOffer = updateOffer }
     var expanded by rememberSaveable { mutableStateOf(true) }
     val thresholdPx = with(LocalDensity.current) { COLLAPSE_DISTANCE.toPx() }
     val collapseOnScroll = remember(thresholdPx) { CollapseOnScroll(thresholdPx) { expanded = it } }
@@ -113,7 +124,7 @@ fun MainScreen(
 
     BackHandler(enabled = tab != MainTab.CHATS) { open(MainTab.CHATS) }
 
-    updateOffer?.let { UpdatePromptDialog(it, updatePrompt) }
+    if (updateDialogOpen) updateOffer?.let { UpdatePromptDialog(it, updatePrompt) }
 
     CompositionLocalProvider(LocalTabReselects provides reselects) {
         ModalNavigationDrawer(
@@ -151,15 +162,7 @@ fun MainScreen(
                             searchRequests = searchRequests,
                         )
                         MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia, onOpenLocation = onOpenLocation)
-                        MainTab.DASHBOARD -> DashboardScreen(
-                            destinations = settingsDestinations,
-                            onNewChat = {
-                                home.expectNewChatInProject(null)
-                                if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
-                            },
-                            onOpenLibrary = { open(MainTab.FILES) },
-                            onOpenChat = { chatId -> onOpenChat(chatId) },
-                        )
+                        MainTab.DASHBOARD -> DashboardScreen()
                         MainTab.SETTINGS -> SettingsScreen(destinations = settingsDestinations)
                     }
                 }
@@ -186,6 +189,27 @@ fun MainScreen(
                         .navigationBarsPadding()
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 )
+                // Quiet update banner above the navigation; tapping it
+                // opens the install dialog. Bottom padding clears the
+                // navigation pill (64.dp) plus its 16.dp margin and a gap.
+                AnimatedVisibility(
+                    visible = updateOffer != null && !updateDialogOpen,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 92.dp)
+                        .fillMaxWidth(),
+                ) {
+                    lastUpdateOffer?.let { offer ->
+                        UpdatePromptBanner(
+                            offer = offer,
+                            onOpen = updatePrompt::openDialog,
+                            onDismiss = updatePrompt::dismiss,
+                        )
+                    }
+                }
             }
         }
     }

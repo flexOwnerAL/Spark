@@ -1704,4 +1704,5 @@
     <string name="onboarding_language_title">Elige tu idioma</string>
     <string name="onboarding_language_body">Spark habla estos idiomas. Puedes cambiarlo luego en ajustes.</string>
     <string name="jailbreaks_credit">La idea de la pestaña Jailbreaks se tomó del fork:</string>
+    <string name="dashboard_title">Estadísticas</string>
 </resources>

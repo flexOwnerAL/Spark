@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,7 +67,6 @@ import dev.omma.md3agent.data.settings.HeaderPart
 import dev.omma.md3agent.data.settings.HeaderShape
 import dev.omma.md3agent.data.settings.HeaderSize
 import dev.omma.md3agent.data.settings.HeaderTitleAlignment
-import dev.omma.md3agent.ui.components.ChatBadge
 import dev.omma.md3agent.ui.components.VendorGlyph
 import dev.omma.md3agent.ui.components.pressMorphShape
 import dev.omma.md3agent.ui.components.pressedScale
@@ -79,9 +79,10 @@ internal fun headerBaseHeight(style: ChatHeaderStyle, size: HeaderSize): Dp = wh
         HeaderSize.LARGE -> 70.dp
     }
     ChatHeaderStyle.CENTERED -> when (size) {
-        HeaderSize.SMALL -> 84.dp
-        HeaderSize.MEDIUM -> 96.dp
-        HeaderSize.LARGE -> 112.dp
+        // Title + subtitle only: the chat avatar no longer sits in the header.
+        HeaderSize.SMALL -> 64.dp
+        HeaderSize.MEDIUM -> 72.dp
+        HeaderSize.LARGE -> 84.dp
     }
     ChatHeaderStyle.FLOATING -> when (size) {
         HeaderSize.SMALL -> 52.dp
@@ -291,13 +292,15 @@ internal fun HeaderBackButton(
         if (reserveSpace) Spacer(Modifier.size(HEADER_BUTTON))
         return
     }
-    if (circle) {
-        HeaderCircle(onClick = onBack) {
-            Icon(MaterialSymbols.Rounded.Arrow_back, contentDescription = stringResource(R.string.common_back))
-        }
-    } else {
-        IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
-            Icon(MaterialSymbols.Rounded.Arrow_back, contentDescription = stringResource(R.string.common_back))
+    EditorPartTap(EditorPart.HEADER_BACK) {
+        if (circle) {
+            HeaderCircle(onClick = onBack) {
+                Icon(MaterialSymbols.Rounded.Arrow_back, contentDescription = stringResource(R.string.common_back))
+            }
+        } else {
+            IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                Icon(MaterialSymbols.Rounded.Arrow_back, contentDescription = stringResource(R.string.common_back))
+            }
         }
     }
 }
@@ -317,12 +320,13 @@ internal fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) 
 }
 
 /**
- * Right-hand side of a header: the chat avatar (tap = menu, long-press = look)
- * or a plain menu button, depending on the options. Renders a spacer when
- * both are off so a centred title stays centred ([reserveSpace] off for
- * start alignment, where the gap only steals title width). The layout
- * editor's avatar scale/offset applies here, to the avatar only — never
- * to the plain menu button, and in every header variant that uses this.
+ * Right-hand side of a header: always the plain menu button. The chat
+ * avatar icon used to sit here (tap = menu, long-press = look); it was
+ * extra weight next to the title and is gone from every header style —
+ * the look sheet stays reachable from the menu. Renders a spacer when
+ * the menu is off (or the chat is new) so a centred title stays centred
+ * ([reserveSpace] off for start alignment, where the gap only steals
+ * title width).
  */
 @Composable
 internal fun HeaderMenuButton(
@@ -332,44 +336,25 @@ internal fun HeaderMenuButton(
     reserveSpace: Boolean = true,
 ) {
     val options = state.headerOptions
-    if (!state.isStarted || (!options.showAvatar && !options.showMenuButton)) {
+    if (!state.isStarted || !options.showMenuButton) {
         if (reserveSpace) Spacer(Modifier.size(HEADER_BUTTON))
         return
     }
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
-        if (options.showAvatar) {
-            Box(
-                Modifier
-                    .graphicsLayer {
-                        scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
-                        translationX = state.layout.avatarOffsetXDp.dp.toPx()
-                    }
-                    .size(HEADER_BUTTON)
-                    .clip(CircleShape)
-                    .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).combinedClickable(
-                        onClickLabel = stringResource(R.string.chat_more_options),
-                        onLongClickLabel = stringResource(R.string.chat_look_title),
-                        onLongClick = actions.look,
-                        onClick = { if (options.showMenuButton) open = true else actions.look() },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                ChatBadge(state.look, size = AVATAR_SIZE)
-            }
-        } else if (circle) {
-            HeaderCircle(onClick = { open = true }) {
-                Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
-            }
-        } else {
-            IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
-                Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
+        EditorPartTap(EditorPart.HEADER_MENU) {
+            if (circle) {
+                HeaderCircle(onClick = { open = true }) {
+                    Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
+                }
+            } else {
+                IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                    Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
+                }
             }
         }
-        if (options.showMenuButton) {
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                ChatMenuItems(state, actions) { open = false }
-            }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ChatMenuItems(state, actions) { open = false }
         }
     }
 }
@@ -396,21 +381,25 @@ internal fun HeaderSubtitleLine(
     }
     if (options.showAgent && state.agentName.isNotBlank()) {
         parts += {
-            Text(
-                state.agentName,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
-            )
+            EditorPartTap(EditorPart.HEADER_SUBTITLE, Modifier.weight(1f, fill = false)) {
+                Text(
+                    state.agentName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = SUBTITLE_PART_MAX_WIDTH)
+                        .padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
+                )
+            }
         }
     }
     val project = state.projectName?.takeIf { options.showProject && it.isNotBlank() }
     if (project != null) {
         parts += {
+            EditorPartTap(EditorPart.HEADER_SUBTITLE, Modifier.weight(1f, fill = false)) {
             Row(
-                Modifier.weight(1f, fill = false).padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
+                Modifier.padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(RING_GAP),
             ) {
@@ -426,13 +415,16 @@ internal fun HeaderSubtitleLine(
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = SUBTITLE_PART_MAX_WIDTH),
                 )
+            }
             }
         }
     }
     if (meter != null) {
         parts += {
             val description = meter.description()
+            EditorPartTap(EditorPart.HEADER_CONTEXT) {
             Row(
                 Modifier
                     .clip(CircleShape)
@@ -446,6 +438,7 @@ internal fun HeaderSubtitleLine(
                 if (state.contextDisplay == ContextDisplay.NUMBERS) {
                     Text(meter.tokenLabel(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
                 }
+            }
             }
         }
     }
@@ -464,30 +457,37 @@ internal fun HeaderSubtitleLine(
 }
 
 @Composable
-internal fun RowScope.HeaderModelPart(state: ChatUiState, actions: ChatMenuActions) {
+internal fun RowScope.HeaderModelPart(
+    state: ChatUiState,
+    actions: ChatMenuActions,
+    maxWidth: Dp = MODEL_MAX_WIDTH,
+) {
     val colors = MaterialTheme.colorScheme
     val model = state.modelName?.let(ModelDisplayName::short) ?: stringResource(R.string.chat_change_model)
     if (state.isStarted) {
-        Text(
-            model,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .clip(CircleShape)
-                .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClick = actions.pickModel)
-                .padding(start = 0.dp, end = TAP_PADDING_H, top = TAP_PADDING_V, bottom = TAP_PADDING_V),
-        )
+        EditorPartTap(EditorPart.HEADER_MODEL) {
+            Text(
+                model,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .widthIn(max = maxWidth)
+                    .clip(CircleShape)
+                    .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClick = actions.pickModel)
+                    .padding(start = 0.dp, end = TAP_PADDING_H, top = TAP_PADDING_V, bottom = TAP_PADDING_V),
+            )
+        }
     } else {
         val interactions = remember { MutableInteractionSource() }
+        EditorPartTap(EditorPart.HEADER_MODEL) {
         Surface(
             onClick = actions.pickModel,
             shape = pressMorphShape(interactions, restRadius = 20.dp, pressedRadius = 4.dp),
             color = colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
             interactionSource = interactions,
-            modifier = Modifier.pressedScale(interactions, pressedScale = 0.93f),
+            modifier = Modifier.widthIn(max = maxWidth).pressedScale(interactions, pressedScale = 0.93f),
         ) {
             Row(
                 Modifier.padding(start = MODEL_START_PADDING, end = MODEL_END_PADDING, top = TAP_PADDING_V, bottom = TAP_PADDING_V),
@@ -501,6 +501,7 @@ internal fun RowScope.HeaderModelPart(state: ChatUiState, actions: ChatMenuActio
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(
                     MaterialSymbols.Rounded.Arrow_drop_down,
@@ -509,6 +510,7 @@ internal fun RowScope.HeaderModelPart(state: ChatUiState, actions: ChatMenuActio
                     modifier = Modifier.size(MODEL_ARROW),
                 )
             }
+        }
         }
     }
 }
@@ -522,6 +524,7 @@ internal fun HeaderTitleText(
     large: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    EditorPartTap(EditorPart.HEADER_TITLE, modifier) {
     Text(
         title,
         style = when {
@@ -534,8 +537,9 @@ internal fun HeaderTitleText(
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.then(if (state.isStarted) Modifier.renameOnLongPress(actions.rename) else Modifier),
+        modifier = if (state.isStarted) Modifier.renameOnLongPress(actions.rename) else Modifier,
     )
+    }
 }
 
 private fun ColumnAlignment(options: ChatHeaderOptions, forceCenter: Boolean = false): Alignment.Horizontal =
@@ -605,7 +609,7 @@ internal fun FloatingChatHeader(
 }
 
 /**
- * Avatar, title and subtitle stacked; buttons in the corners. The stack
+ * Title and subtitle stacked; buttons in the corners. The stack
  * sits in the middle only when the title alignment is CENTER. With START
  * alignment the stack moves to the left edge, after the back button —
  * this variant used to force centring and ignore the alignment setting,
@@ -636,35 +640,11 @@ internal fun CenteredChatHeader(
         state.layout.normalizedOrder().forEach { part ->
             when (part) {
                 HeaderPart.BACK -> HeaderBackButton(state, onBack, reserveSpace = centered)
-                // The avatar already sits in the middle; the corner keeps only the menu.
-                HeaderPart.MENU -> HeaderMenuButton(
-                    state.copy(headerOptions = options.copy(showAvatar = false)),
-                    actions,
-                    reserveSpace = centered,
-                )
+                HeaderPart.MENU -> HeaderMenuButton(state, actions, reserveSpace = centered)
                 HeaderPart.TITLE -> Column(
                     Modifier.weight(1f).titleOffset(state),
                     horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    if (state.isStarted && options.showAvatar) {
-                        Box(
-                            Modifier
-                                .graphicsLayer {
-                                    scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
-                                    translationX = state.layout.avatarOffsetXDp.dp.toPx()
-                                }
-                                .clip(CircleShape)
-                                .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).combinedClickable(
-                                    onClickLabel = stringResource(R.string.chat_look_title),
-                                    onLongClickLabel = stringResource(R.string.chat_look_title),
-                                    onLongClick = actions.look,
-                                    onClick = actions.look,
-                                ),
-                        ) {
-                            ChatBadge(state.look, size = CENTERED_AVATAR)
-                        }
-                        Spacer(Modifier.height(CENTERED_GAP))
-                    }
                     HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
                     if (state.isStarted) HeaderSubtitleLine(state, actions, includeModel = false)
                 }
@@ -673,7 +653,7 @@ internal fun CenteredChatHeader(
     }
 }
 
-/** Back, title + model on one line, and menu — no subtitle, no avatar. */
+/** Back, title + model on one line, and menu — no subtitle. */
 @Composable
 internal fun MinimalChatHeader(
     title: String,
@@ -698,12 +678,7 @@ internal fun MinimalChatHeader(
         state.layout.normalizedOrder().forEach { part ->
             when (part) {
                 HeaderPart.BACK -> HeaderBackButton(state, onBack, circle = false, reserveSpace = centered)
-                HeaderPart.MENU -> HeaderMenuButton(
-                    state.copy(headerOptions = options.copy(showAvatar = false)),
-                    actions,
-                    circle = false,
-                    reserveSpace = centered,
-                )
+                HeaderPart.MENU -> HeaderMenuButton(state, actions, circle = false, reserveSpace = centered)
                 HeaderPart.TITLE -> HeaderTitleModelRow(
                     title,
                     state,
@@ -742,13 +717,7 @@ internal fun LargeChatHeader(
                 when (part) {
                     HeaderPart.BACK -> HeaderBackButton(state, onBack)
                     HeaderPart.TITLE -> Spacer(Modifier.weight(1f))
-                    // With start alignment the avatar sits in the title row
-                    // below; the corner keeps only the menu. Centred, the
-                    // title row has no avatar, so the corner carries it.
-                    HeaderPart.MENU -> HeaderMenuButton(
-                        if (centered) state else state.copy(headerOptions = options.copy(showAvatar = false)),
-                        actions,
-                    )
+                    HeaderPart.MENU -> HeaderMenuButton(state, actions)
                 }
             }
         }
@@ -757,24 +726,6 @@ internal fun LargeChatHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(LARGE_GAP),
         ) {
-            if (state.isStarted && options.showAvatar && !centered) {
-                Box(
-                    Modifier
-                        .graphicsLayer {
-                            scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
-                            translationX = state.layout.avatarOffsetXDp.dp.toPx()
-                        }
-                        .clip(CircleShape)
-                        .morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).combinedClickable(
-                            onClickLabel = stringResource(R.string.chat_look_title),
-                            onLongClickLabel = stringResource(R.string.chat_look_title),
-                            onLongClick = actions.look,
-                            onClick = actions.look,
-                        ),
-                ) {
-                    ChatBadge(state.look, size = LARGE_AVATAR)
-                }
-            }
             Column(
                 Modifier.weight(1f).titleOffset(state),
                 horizontalAlignment = ColumnAlignment(options),
@@ -787,9 +738,14 @@ internal fun LargeChatHeader(
 }
 
 internal val HEADER_BUTTON = 48.dp
-private val AVATAR_SIZE = 40.dp
-private val CENTERED_AVATAR = 36.dp
-private val LARGE_AVATAR = 44.dp
+/**
+ * Hard cap for the model name beside the title. The title has priority:
+ * a long model («Qwen SEA-LION V5 397B A17B») ellipsizes inside this cap
+ * instead of squeezing the title down to «H...». On narrow headers the
+ * cap also shrinks to a share of the row (see HeaderTitleModelRow).
+ */
+private val MODEL_MAX_WIDTH = 132.dp
+private val SUBTITLE_PART_MAX_WIDTH = 120.dp
 private val SIDE_PADDING = 8.dp
 private val SIDE_GAP = 4.dp
 private val TAP_PADDING_H = 6.dp
@@ -807,10 +763,10 @@ private val FLOATING_SIDE = 12.dp
 private val FLOATING_RADIUS = 24.dp
 private val SQUARE_RADIUS = 8.dp
 private val FLOATING_ELEVATION = 10.dp
-private val CENTERED_GAP = 4.dp
 private val LARGE_SIDE = 8.dp
 private val LARGE_GAP = 12.dp
 private val TITLE_MODEL_GAP = 10.dp
+private const val MODEL_ROW_SHARE = 0.42f
 private const val SUBTITLE_SEPARATOR = "·"
 private const val CIRCLE_ALPHA = 0.8f
 private const val TOP_ALPHA = 0.97f
@@ -836,11 +792,11 @@ private const val FLOATING_TAIL_SCALE = 0.55f
  * Title and model on ONE row, vertically centred on the same baseline, in
  * every header style and both chat states: at the left edge next to the
  * back button with START alignment (the default), centred as a pair only
- * when CENTER is chosen. The model used to sit in the subtitle line under
- * a centred title (or, in the classic bar, as a chip in the right-hand
- * actions), so «Новый чат» rendered in the middle with the model chip off
- * to the right and the header looked crooked. Agent / project / context
- * stay in the subtitle line below (see HeaderSubtitleLine includeModel).
+ * when CENTER is chosen. The title has priority: the model is capped to
+ * [MODEL_MAX_WIDTH] and to a share of the row on narrow headers, and
+ * ellipsizes inside that cap — a long model name must never squeeze the
+ * title down to «H...» or push the menu off the edge. Agent / project /
+ * context stay in the subtitle line below (see HeaderSubtitleLine).
  */
 @Composable
 internal fun HeaderTitleModelRow(
@@ -851,25 +807,34 @@ internal fun HeaderTitleModelRow(
     large: Boolean = false,
 ) {
     val centered = state.titleCentered()
-    Row(
-        modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(
-            TITLE_MODEL_GAP,
-            if (centered) Alignment.CenterHorizontally else Alignment.Start,
-        ),
-    ) {
-        HeaderTitleText(
-            title,
-            state,
-            actions,
-            centered = centered,
-            large = large,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (state.headerOptions.showModel) {
-            Row(Modifier.graphicsLayer { translationX = state.layout.modelOffsetXDp.dp.toPx() }) {
-                HeaderModelPart(state, actions)
+    BoxWithConstraints(modifier) {
+        // The model may take at most ~42% of the row (and never more than
+        // the absolute cap); the rest is guaranteed to the title.
+        val modelMaxWidth = if (maxWidth == Dp.Infinity) {
+            MODEL_MAX_WIDTH
+        } else {
+            minOf(MODEL_MAX_WIDTH, maxWidth * MODEL_ROW_SHARE)
+        }
+        Row(
+            if (maxWidth == Dp.Infinity) Modifier else Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(
+                TITLE_MODEL_GAP,
+                if (centered) Alignment.CenterHorizontally else Alignment.Start,
+            ),
+        ) {
+            HeaderTitleText(
+                title,
+                state,
+                actions,
+                centered = centered,
+                large = large,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (state.headerOptions.showModel) {
+                Row(Modifier.graphicsLayer { translationX = state.layout.modelOffsetXDp.dp.toPx() }) {
+                    HeaderModelPart(state, actions, maxWidth = modelMaxWidth)
+                }
             }
         }
     }

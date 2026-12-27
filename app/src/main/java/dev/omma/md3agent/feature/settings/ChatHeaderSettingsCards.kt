@@ -155,15 +155,7 @@ internal fun CardGroupScope.headerOptionCards(
             shape = shape,
         )
     }
-    card { shape ->
-        SwitchCard(
-            icon = MaterialSymbols.Rounded.Visibility,
-            title = stringResource(R.string.chat_header_show_avatar),
-            checked = options.showAvatar,
-            onCheckedChange = { value -> set { it.copy(showAvatar = value) } },
-            shape = shape,
-        )
-    }
+    // No header avatar toggle: the chat avatar icon is not drawn in the header.
     card { shape ->
         SwitchCard(
             icon = MaterialSymbols.Rounded.Arrow_back,
@@ -225,7 +217,7 @@ private val HeaderShape.label: Int
     }
 
 @get:StringRes
-private val HeaderTitleAlignment.label: Int
+internal val HeaderTitleAlignment.label: Int
     get() = when (this) {
         HeaderTitleAlignment.START -> R.string.chat_header_align_start
         HeaderTitleAlignment.CENTER -> R.string.chat_header_align_center

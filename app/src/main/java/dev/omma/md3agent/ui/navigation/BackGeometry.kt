@@ -104,4 +104,8 @@ private const val ENTERING_SHIFT_MIN_DP = 96f
 private const val EDGE_MARGIN_DP = 8f
 private const val RADIUS_END_DP = 40f
 private const val EXIT_SLIDE_DP = 96f
-private const val CLOSING_FADE_SPEED = 5f
+// The closing screen fades over (almost) the whole commit, in step with
+// its slide. At 5x it was fully transparent after ~75ms of the 375ms
+// commit, so closing a screen (e.g. Settings > Chat, back button) read
+// as an abrupt cut while the revealed screen was still scaling in.
+private const val CLOSING_FADE_SPEED = 1.15f

@@ -1704,4 +1704,5 @@
     <string name="onboarding_language_title">Escolha seu idioma</string>
     <string name="onboarding_language_body">O Spark fala estes idiomas. Você pode mudar depois nas configurações.</string>
     <string name="jailbreaks_credit">A ideia da aba Jailbreaks foi tirada do fork:</string>
+    <string name="dashboard_title">Estatísticas</string>
 </resources>

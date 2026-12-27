@@ -150,7 +150,9 @@ fun ChatInput(
     val leadingButton = @Composable {
         leading?.let { click ->
             Box {
-                LeadingButton(isDictating, attachIcon, contentColor, click)
+                EditorPartTap(EditorPart.COMPOSER_ATTACH) {
+                    LeadingButton(isDictating, attachIcon, contentColor, click)
+                }
                 if (attachMenu != null) {
                     DropdownMenu(expanded = attachOpen && !isDictating, onDismissRequest = { attachOpen = false }, modifier = Modifier.clickHaptics()) {
                         attachMenu { attachOpen = false }
@@ -164,6 +166,12 @@ fun ChatInput(
             StopButton(onClick = { haptics.confirm(); onStop() })
             Spacer(Modifier.width(SIDE_BUTTON_GAP))
         }
+        EditorPartTap(
+            when (action) {
+                ComposerAction.DICTATE, ComposerAction.FINISH_DICTATION -> EditorPart.COMPOSER_MIC
+                ComposerAction.SEND, ComposerAction.STOP -> EditorPart.COMPOSER_SEND
+            },
+        ) {
         ActionButton(
             action = action,
             sendStyle = composer.sendStyle,
@@ -182,12 +190,14 @@ fun ChatInput(
                 }
             },
         )
+        }
     }
     val field = @Composable { fieldModifier: Modifier ->
         if (isDictating && dictation != null) {
             DictationStrip(dictationState, onDismissError = dictation.onDismissError, modifier = fieldModifier)
         } else {
             Box(fieldModifier) {
+                EditorPartTap(EditorPart.COMPOSER_INPUT, Modifier.fillMaxWidth()) {
                 MessageField(
                     composer = composer,
                     contentColor = contentColor,
@@ -199,6 +209,7 @@ fun ChatInput(
                     onPasteImages = onPasteImages,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                }
                 sentText?.let { SentTextFade(it, containerColor, contentColor, composer.clampedTextScale, onFaded = { sentText = null }) }
             }
         }

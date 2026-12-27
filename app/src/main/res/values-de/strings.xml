@@ -1690,4 +1690,5 @@
     <string name="onboarding_language_title">Wähle deine Sprache</string>
     <string name="onboarding_language_body">Spark spricht diese Sprachen. Du kannst sie später in den Einstellungen ändern.</string>
     <string name="jailbreaks_credit">Die Idee für den Jailbreaks-Tab stammt aus dem Fork:</string>
+    <string name="dashboard_title">Statistik</string>
 </resources>

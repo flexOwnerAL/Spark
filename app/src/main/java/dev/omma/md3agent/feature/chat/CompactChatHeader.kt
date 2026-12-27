@@ -33,7 +33,7 @@ internal fun compactHeaderHeight(): Dp =
 /**
  * The original compact header: back circle, title + model on one line at
  * the left edge (centred only when CENTER alignment is chosen), agent /
- * project / context subtitle below, avatar menu on the right. Every part
+ * project / context subtitle below, menu button on the right. Every part
  * follows [ChatUiState.headerOptions].
  */
 @Composable
@@ -61,7 +61,6 @@ internal fun CompactChatHeader(
             when (part) {
                 // Hidden buttons reserve their slot only for a centred
                 // title; at start alignment the title sits at the edge.
-                // Avatar scale/offset lives in HeaderMenuButton itself.
                 HeaderPart.BACK -> HeaderBackButton(state, onBack, reserveSpace = centered)
                 HeaderPart.MENU -> HeaderMenuButton(state, actions, reserveSpace = centered)
                 HeaderPart.TITLE -> Column(

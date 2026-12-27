@@ -335,6 +335,8 @@ fun ChatScreen(chatId: String?, onBack: () -> Unit, onOpenChat: (String) -> Unit
                                 knockout = knockout,
                                 handoff = handoff,
                                 showAvatar = showAgentAvatar,
+                                showGreeting = state.appearance.showGreeting,
+                                greetingScale = state.appearance.clampedGreetingScale,
                             )
                         }
                         val composerModifier = Modifier
@@ -639,6 +641,9 @@ fun EmptyConversation(
     handoff: AvatarHandoff? = null,
     /** appearance.showAvatar: off means no agent avatar here either. */
     showAvatar: Boolean = true,
+    /** appearance.showGreeting / greetingScale from the visual editor. */
+    showGreeting: Boolean = true,
+    greetingScale: Float = 1f,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         if (showAvatar) {
@@ -652,9 +657,9 @@ fun EmptyConversation(
                 knockout = knockout,
             )
         }
-        Text(
+        if (showGreeting) Text(
             rememberGreeting(),
-            style = style,
+            style = style.scaledBy(greetingScale),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier

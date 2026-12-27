@@ -231,7 +231,14 @@ data class ChatAppearance(
     val bubbleBorder: Boolean = false,
     /** Bubble shadow elevation in dp, 0 = flat (the original look). */
     val bubbleShadowDp: Int = 0,
+    /** Greeting text on the empty (new) chat screen. */
+    val showGreeting: Boolean = true,
+    /** Greeting text size multiplier, [MIN_GREETING_SCALE]..[MAX_GREETING_SCALE]. */
+    val greetingScale: Float = 1f,
 ) {
+    val clampedGreetingScale: Float
+        get() = if (greetingScale.isFinite()) greetingScale.coerceIn(MIN_GREETING_SCALE, MAX_GREETING_SCALE) else 1f
+
     companion object {
         const val MIN_TEXT_SCALE = 0.8f
         const val MAX_TEXT_SCALE = 1.4f
@@ -252,6 +259,8 @@ data class ChatAppearance(
         const val MAX_MESSAGE_GAP_SCALE = 2f
         const val MIN_BUBBLE_SHADOW_DP = 0
         const val MAX_BUBBLE_SHADOW_DP = 12
+        const val MIN_GREETING_SCALE = 0.7f
+        const val MAX_GREETING_SCALE = 1.5f
     }
 }
 

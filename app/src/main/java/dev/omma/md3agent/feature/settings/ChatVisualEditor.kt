@@ -1,7 +1,16 @@
 package dev.omma.md3agent.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +66,7 @@ import com.composables.icons.materialsymbols.rounded.Add
 import com.composables.icons.materialsymbols.rounded.Arrow_back
 import com.composables.icons.materialsymbols.rounded.Arrow_forward
 import com.composables.icons.materialsymbols.rounded.Attach_file
+import com.composables.icons.materialsymbols.rounded.Auto_awesome
 import com.composables.icons.materialsymbols.rounded.Chat
 import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Edit_square
@@ -99,6 +110,7 @@ import dev.omma.md3agent.data.settings.ComposerOptions
 import dev.omma.md3agent.data.settings.ComposerSendStyle
 import dev.omma.md3agent.data.settings.ContextDisplay
 import dev.omma.md3agent.data.settings.HeaderPart
+import dev.omma.md3agent.data.settings.HeaderTitleAlignment
 import dev.omma.md3agent.data.settings.MessageTimeFormat
 import dev.omma.md3agent.data.settings.ReasoningDisplay
 import dev.omma.md3agent.data.settings.ToolDisplay
@@ -110,6 +122,10 @@ import dev.omma.md3agent.feature.chat.ChatItem
 import dev.omma.md3agent.feature.chat.ChatMenuActions
 import dev.omma.md3agent.feature.chat.ChatUiState
 import dev.omma.md3agent.feature.chat.DictationControls
+import dev.omma.md3agent.feature.chat.EditorPart
+import dev.omma.md3agent.feature.chat.LocalEditorPartTap
+import dev.omma.md3agent.feature.chat.rememberGreeting
+import dev.omma.md3agent.feature.chat.scaledBy
 import dev.omma.md3agent.feature.chat.LocalChatAppearance
 import dev.omma.md3agent.feature.chat.ReplyEnd
 import dev.omma.md3agent.feature.chat.ReplyPart
@@ -135,19 +151,49 @@ import dev.omma.md3agent.voice.DictationState
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.roundToInt
 
-/** Elements of the chat the visual editor can select, tap or via the chips. */
+/**
+ * Elements of the chat the visual editor can select, by tapping the
+ * element itself in the preview or via the chips. Header and composer
+ * sub-elements (title, model, plus, mic, send…) are tapped precisely
+ * through LocalEditorPartTap on the real components.
+ */
 private enum class EditorElement(val labelRes: Int, val icon: ImageVector) {
     HEADER(R.string.chat_editor_element_header, MaterialSymbols.Rounded.Web_asset),
+    TITLE(R.string.chat_editor_element_title, MaterialSymbols.Rounded.Text_fields),
+    MODEL(R.string.chat_editor_element_model, MaterialSymbols.Rounded.Smart_toy),
+    GREETING(R.string.chat_editor_element_greeting, MaterialSymbols.Rounded.Auto_awesome),
     USER(R.string.chat_editor_element_user, MaterialSymbols.Rounded.Chat),
     ASSISTANT(R.string.chat_editor_element_assistant, MaterialSymbols.Rounded.Smart_toy),
     AVATAR(R.string.chat_editor_element_avatar, MaterialSymbols.Rounded.Face),
-    WORK(R.string.chat_editor_element_work, MaterialSymbols.Rounded.Handyman),
-    TIME_BUTTONS(R.string.chat_editor_element_time_buttons, MaterialSymbols.Rounded.Schedule),
+    REASONING(R.string.chat_editor_element_reasoning, MaterialSymbols.Rounded.Neurology),
+    TOOLS(R.string.chat_editor_element_tools, MaterialSymbols.Rounded.Handyman),
+    ACTIONS(R.string.chat_editor_element_actions, MaterialSymbols.Rounded.Tune),
+    TIME(R.string.chat_editor_element_time, MaterialSymbols.Rounded.Schedule),
     TEXT(R.string.chat_editor_element_text, MaterialSymbols.Rounded.Text_fields),
     BACKGROUND(R.string.chat_editor_element_background, MaterialSymbols.Rounded.Image),
     COMPOSER(R.string.chat_editor_element_composer, MaterialSymbols.Rounded.Edit_square),
+    ATTACH(R.string.chat_editor_element_attach, MaterialSymbols.Rounded.Add),
+    MIC(R.string.chat_editor_element_mic, MaterialSymbols.Rounded.Mic),
+    SEND(R.string.chat_editor_element_send, MaterialSymbols.Rounded.Send),
     BUTTONS(R.string.chat_editor_element_buttons, MaterialSymbols.Rounded.Tune),
 }
+
+/** Which editor element a tapped header/composer part opens. */
+private fun EditorPart.toElement(): EditorElement = when (this) {
+    EditorPart.HEADER_BACK, EditorPart.HEADER_MENU -> EditorElement.BUTTONS
+    EditorPart.HEADER_TITLE -> EditorElement.TITLE
+    EditorPart.HEADER_MODEL -> EditorElement.MODEL
+    EditorPart.HEADER_CONTEXT, EditorPart.HEADER_SUBTITLE -> EditorElement.HEADER
+    EditorPart.COMPOSER_ATTACH -> EditorElement.ATTACH
+    EditorPart.COMPOSER_INPUT -> EditorElement.COMPOSER
+    EditorPart.COMPOSER_MIC -> EditorElement.MIC
+    EditorPart.COMPOSER_SEND -> EditorElement.SEND
+}
+
+private val HEADER_ELEMENTS = setOf(EditorElement.HEADER, EditorElement.TITLE, EditorElement.MODEL)
+private val COMPOSER_ELEMENTS = setOf(
+    EditorElement.COMPOSER, EditorElement.ATTACH, EditorElement.MIC, EditorElement.SEND,
+)
 
 private enum class EditorColorTarget { USER_BUBBLE, ASSISTANT_BUBBLE, BACKGROUND }
 
@@ -170,6 +216,11 @@ internal fun ChatVisualEditor(
     onAllSettings: () -> Unit,
 ) {
     var selected by remember { mutableStateOf<EditorElement?>(null) }
+    // Kept during the panel's exit animation: with selected == null the
+    // content would vanish instantly and the shrink/fade would animate
+    // an empty surface (the panel looked like it snapped shut).
+    var lastSelected by remember { mutableStateOf<EditorElement?>(null) }
+    SideEffect { if (selected != null) lastSelected = selected }
     var addOpen by remember { mutableStateOf(false) }
     var pickingColor by remember { mutableStateOf<EditorColorTarget?>(null) }
     BackHandler(enabled = selected != null) { selected = null }
@@ -265,21 +316,35 @@ internal fun ChatVisualEditor(
             onSelect = { selected = it },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
-        AnimatedVisibility(visible = selected != null) {
-            val element = selected ?: return@AnimatedVisibility
+        AnimatedVisibility(
+            visible = selected != null,
+            enter = fadeIn(tween(PANEL_ENTER_MS)) + expandVertically(tween(PANEL_ENTER_MS)),
+            exit = fadeOut(tween(PANEL_EXIT_MS)) + shrinkVertically(tween(PANEL_EXIT_MS)),
+        ) {
+            val element = selected ?: lastSelected ?: return@AnimatedVisibility
             Surface(
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                AnimatedContent(
+                    targetState = element,
+                    transitionSpec = {
+                        (fadeIn(tween(PANEL_ENTER_MS)) +
+                            slideInVertically(tween(PANEL_ENTER_MS)) { it / PANEL_SLIDE_DIVISOR }) togetherWith
+                            (fadeOut(tween(PANEL_EXIT_MS)) +
+                                slideOutVertically(tween(PANEL_EXIT_MS)) { -it / PANEL_SLIDE_DIVISOR })
+                    },
+                    label = "editor-panel",
+                ) { current ->
                 Column {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(element.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(current.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            stringResource(element.labelRes),
+                            stringResource(current.labelRes),
                             style = MaterialTheme.typography.titleMediumEmphasized,
                             modifier = Modifier.weight(1f).padding(start = 10.dp),
                         )
@@ -300,12 +365,13 @@ internal fun ChatVisualEditor(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         EditorPanelContent(
-                            element = element,
+                            element = current,
                             chat = chat,
                             update = update,
                             onPickColor = { pickingColor = it },
                         )
                     }
+                }
                 }
             }
         }
@@ -357,10 +423,10 @@ private fun addItems(chat: ChatSettings, update: ((ChatSettings) -> ChatSettings
     add(appearance.showAvatar, R.string.chat_appearance_show_avatar, EditorElement.AVATAR) {
         it.copy(appearance = it.appearance.copy(showAvatar = true))
     }
-    add(header.showAvatar, R.string.chat_header_show_avatar, EditorElement.HEADER) {
-        it.copy(headerOptions = it.headerOptions.copy(showAvatar = true))
+    add(appearance.showGreeting, R.string.chat_editor_greeting_show, EditorElement.GREETING) {
+        it.copy(appearance = it.appearance.copy(showGreeting = true))
     }
-    add(header.showModel, R.string.chat_header_show_model, EditorElement.HEADER) {
+    add(header.showModel, R.string.chat_header_show_model, EditorElement.MODEL) {
         it.copy(headerOptions = it.headerOptions.copy(showModel = true))
     }
     add(header.showAgent, R.string.chat_header_show_agent, EditorElement.HEADER) {
@@ -376,19 +442,19 @@ private fun addItems(chat: ChatSettings, update: ((ChatSettings) -> ChatSettings
         it.copy(headerOptions = it.headerOptions.copy(showMenuButton = true))
     }
     add(chat.showContext, R.string.chat_settings_show_context, EditorElement.HEADER) { it.copy(showContext = true) }
-    add(appearance.showMessageTime, R.string.chat_appearance_message_time, EditorElement.TIME_BUTTONS) {
+    add(appearance.showMessageTime, R.string.chat_appearance_message_time, EditorElement.TIME) {
         it.copy(appearance = it.appearance.copy(showMessageTime = true))
     }
-    add(appearance.showReplyActions, R.string.chat_appearance_reply_actions, EditorElement.TIME_BUTTONS) {
+    add(appearance.showReplyActions, R.string.chat_appearance_reply_actions, EditorElement.ACTIONS) {
         it.copy(appearance = it.appearance.copy(showReplyActions = true))
     }
-    add(chat.showTokenUsage, R.string.chat_settings_show_tokens, EditorElement.TIME_BUTTONS) {
+    add(chat.showTokenUsage, R.string.chat_settings_show_tokens, EditorElement.TIME) {
         it.copy(showTokenUsage = true)
     }
-    add(appearance.toolDisplay != ToolDisplay.HIDDEN, R.string.chat_appearance_tools, EditorElement.WORK) {
+    add(appearance.toolDisplay != ToolDisplay.HIDDEN, R.string.chat_appearance_tools, EditorElement.TOOLS) {
         it.copy(appearance = it.appearance.copy(toolDisplay = ToolDisplay.DETAILED))
     }
-    add(appearance.reasoningDisplay != ReasoningDisplay.HIDDEN, R.string.chat_appearance_reasoning, EditorElement.WORK) {
+    add(appearance.reasoningDisplay != ReasoningDisplay.HIDDEN, R.string.chat_appearance_reasoning, EditorElement.REASONING) {
         it.copy(appearance = it.appearance.copy(reasoningDisplay = ReasoningDisplay.COLLAPSED))
     }
     add(appearance.assistantBubble != AssistantBubble.NONE, R.string.chat_appearance_assistant_bubble, EditorElement.ASSISTANT) {
@@ -397,10 +463,10 @@ private fun addItems(chat: ChatSettings, update: ((ChatSettings) -> ChatSettings
     add(appearance.bubbleBorder, R.string.chat_appearance_bubble_border, EditorElement.USER) {
         it.copy(appearance = it.appearance.copy(bubbleBorder = true))
     }
-    add(chat.composer.showAttachButton, R.string.composer_show_attach, EditorElement.COMPOSER) {
+    add(chat.composer.showAttachButton, R.string.composer_show_attach, EditorElement.ATTACH) {
         it.copy(composer = it.composer.copy(showAttachButton = true))
     }
-    add(chat.composer.showMicButton, R.string.composer_show_mic, EditorElement.COMPOSER) {
+    add(chat.composer.showMicButton, R.string.composer_show_mic, EditorElement.MIC) {
         it.copy(composer = it.composer.copy(showMicButton = true))
     }
     add(chat.composer.border, R.string.composer_border, EditorElement.COMPOSER) {
@@ -489,22 +555,39 @@ private fun EditorPreview(
     ) {
         Column(modifier.chatBackground(appearance)) {
             EditorZone(
-                element = EditorElement.HEADER,
-                selected = selected == EditorElement.HEADER,
+                element = selected?.takeIf { it in HEADER_ELEMENTS } ?: EditorElement.HEADER,
+                selected = selected != null && selected in HEADER_ELEMENTS,
                 onSelect = onSelect,
+                overlay = false,
                 modifier = Modifier.fillMaxWidth().graphicsLayer {
                     scaleX = chat.layout.headerScale; scaleY = chat.layout.headerScale
                     translationX = chat.layout.headerOffsetXDp.dp.toPx()
                 },
             ) {
-                ChatHeaderBar(
-                    title = stringResource(R.string.chat_header_preview_title),
-                    state = sample,
-                    topInset = 0.dp,
-                    onBack = {},
-                    actions = ChatMenuActions.None,
-                    classicWindowInsets = WindowInsets(0),
-                )
+                Box(Modifier.fillMaxWidth()) {
+                    // Empty header area selects the header itself; title,
+                    // model, back and menu intercept their own taps.
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(EditorElement.HEADER) },
+                    )
+                    CompositionLocalProvider(
+                        LocalEditorPartTap provides { part -> onSelect(part.toElement()) },
+                    ) {
+                        ChatHeaderBar(
+                            title = stringResource(R.string.chat_header_preview_title),
+                            state = sample,
+                            topInset = 0.dp,
+                            onBack = {},
+                            actions = ChatMenuActions.None,
+                            classicWindowInsets = WindowInsets(0),
+                        )
+                    }
+                }
             }
             Box(
                 Modifier
@@ -542,6 +625,19 @@ private fun EditorPreview(
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(appearance.scaledMessageGap),
                     ) {
+                        if (appearance.showGreeting) {
+                            EditorZone(EditorElement.GREETING, selected == EditorElement.GREETING, onSelect, Modifier.fillMaxWidth()) {
+                                Text(
+                                    rememberGreeting(),
+                                    style = MaterialTheme.typography.titleLargeEmphasized
+                                        .scaledBy(appearance.clampedGreetingScale),
+                                    color = chatContentColor(appearance),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                )
+                            }
+                        } else {
+                            GhostZone(EditorElement.GREETING, onSelect)
+                        }
                         EditorZone(EditorElement.USER, selected == EditorElement.USER, onSelect, Modifier.fillMaxWidth()) {
                             UserMessage(
                                 ChatItem.User(id = "editor-user", content = userText, attachments = emptyList(), createdAt = now),
@@ -561,14 +657,22 @@ private fun EditorPreview(
                             } else {
                                 GhostZone(EditorElement.AVATAR, onSelect)
                             }
-                            if (appearance.toolDisplay != ToolDisplay.HIDDEN ||
-                                appearance.reasoningDisplay != ReasoningDisplay.HIDDEN
-                            ) {
-                                EditorZone(EditorElement.WORK, selected == EditorElement.WORK, onSelect, Modifier.fillMaxWidth()) {
+                            if (appearance.reasoningDisplay != ReasoningDisplay.HIDDEN) {
+                                EditorZone(EditorElement.REASONING, selected == EditorElement.REASONING, onSelect, Modifier.fillMaxWidth()) {
+                                    WorkBlock(
+                                        ReplyPart.Work(
+                                            listOf(WorkStep.Thought(thoughtText, isStreaming = false)),
+                                        ),
+                                    )
+                                }
+                            } else {
+                                GhostZone(EditorElement.REASONING, onSelect)
+                            }
+                            if (appearance.toolDisplay != ToolDisplay.HIDDEN) {
+                                EditorZone(EditorElement.TOOLS, selected == EditorElement.TOOLS, onSelect, Modifier.fillMaxWidth()) {
                                     WorkBlock(
                                         ReplyPart.Work(
                                             listOf(
-                                                WorkStep.Thought(thoughtText, isStreaming = false),
                                                 WorkStep.Call(
                                                     ToolCallUi(
                                                         id = "editor-tool",
@@ -583,7 +687,7 @@ private fun EditorPreview(
                                     )
                                 }
                             } else {
-                                GhostZone(EditorElement.WORK, onSelect)
+                                GhostZone(EditorElement.TOOLS, onSelect)
                             }
                             EditorZone(EditorElement.ASSISTANT, selected == EditorElement.ASSISTANT, onSelect, Modifier.fillMaxWidth()) {
                                 // Text only here: avatar, work and footer are
@@ -612,31 +716,48 @@ private fun EditorPreview(
                                     )
                                 }
                             }
-                            if (appearance.showReplyActions || appearance.showMessageTime) {
-                                EditorZone(
-                                    EditorElement.TIME_BUTTONS,
-                                    selected == EditorElement.TIME_BUTTONS,
-                                    onSelect,
-                                    Modifier.fillMaxWidth(),
+                            // Buttons and time are separate zones (in the real
+                            // chat they share one footer row; here each gets
+                            // its own sample row so both are tappable).
+                            EditorZone(EditorElement.ACTIONS, selected == EditorElement.ACTIONS, onSelect, Modifier.fillMaxWidth()) {
+                                CompositionLocalProvider(
+                                    LocalChatAppearance provides appearance.copy(
+                                        showAvatar = false,
+                                        showMessageTime = false,
+                                    ),
                                 ) {
-                                    CompositionLocalProvider(
-                                        LocalChatAppearance provides appearance.copy(showAvatar = false),
-                                    ) {
-                                        AssistantReply(
-                                            reply = sampleReply("editor-footer", emptyList(), end = replyEnd),
-                                            showUsage = chat.showTokenUsage,
-                                            typing = chat.typing,
-                                            isSpeaking = false,
-                                            onRegenerate = {},
-                                            onContinue = {},
-                                            onToggleSpeech = {},
-                                            onSend = {},
-                                            onApproval = { _, _ -> },
-                                        )
-                                    }
+                                    AssistantReply(
+                                        reply = sampleReply("editor-actions", emptyList(), end = replyEnd),
+                                        showUsage = false,
+                                        typing = chat.typing,
+                                        isSpeaking = false,
+                                        onRegenerate = {},
+                                        onContinue = {},
+                                        onToggleSpeech = {},
+                                        onSend = {},
+                                        onApproval = { _, _ -> },
+                                    )
                                 }
-                            } else {
-                                GhostZone(EditorElement.TIME_BUTTONS, onSelect)
+                            }
+                            EditorZone(EditorElement.TIME, selected == EditorElement.TIME, onSelect, Modifier.fillMaxWidth()) {
+                                CompositionLocalProvider(
+                                    LocalChatAppearance provides appearance.copy(
+                                        showAvatar = false,
+                                        showReplyActions = false,
+                                    ),
+                                ) {
+                                    AssistantReply(
+                                        reply = sampleReply("editor-time", emptyList(), end = replyEnd),
+                                        showUsage = chat.showTokenUsage,
+                                        typing = chat.typing,
+                                        isSpeaking = false,
+                                        onRegenerate = {},
+                                        onContinue = {},
+                                        onToggleSpeech = {},
+                                        onSend = {},
+                                        onApproval = { _, _ -> },
+                                    )
+                                }
                             }
                         }
                         EditorZone(EditorElement.USER, selected == EditorElement.USER, onSelect, Modifier.fillMaxWidth()) {
@@ -662,9 +783,10 @@ private fun EditorPreview(
                 }
             }
             EditorZone(
-                element = EditorElement.COMPOSER,
-                selected = selected == EditorElement.COMPOSER,
+                element = selected?.takeIf { it in COMPOSER_ELEMENTS } ?: EditorElement.COMPOSER,
+                selected = selected != null && selected in COMPOSER_ELEMENTS,
                 onSelect = onSelect,
+                overlay = false,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
@@ -674,17 +796,34 @@ private fun EditorPreview(
                     }
                     .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
             ) {
-                ChatInput(
-                    text = draft,
-                    onTextChange = { draft = it },
-                    isStreaming = false,
-                    canSend = draft.isNotBlank(),
-                    onSend = { draft = "" },
-                    onStop = {},
-                    onAttach = {},
-                    dictation = DictationControls(DictationState.Idle, {}, {}, {}, {}),
-                    composer = chat.composer,
-                )
+                Box(Modifier.fillMaxWidth()) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSelect(EditorElement.COMPOSER) },
+                    )
+                    // Plus / input / mic-or-send intercept their own taps;
+                    // the field is inert here, so the sample stays empty
+                    // and the mic (or send, when the mic is off) shows.
+                    CompositionLocalProvider(
+                        LocalEditorPartTap provides { part -> onSelect(part.toElement()) },
+                    ) {
+                        ChatInput(
+                            text = draft,
+                            onTextChange = { draft = it },
+                            isStreaming = false,
+                            canSend = draft.isNotBlank(),
+                            onSend = { draft = "" },
+                            onStop = {},
+                            onAttach = {},
+                            dictation = DictationControls(DictationState.Idle, {}, {}, {}, {}),
+                            composer = chat.composer,
+                        )
+                    }
+                }
             }
         }
     }
@@ -698,6 +837,8 @@ private fun EditorZone(
     onSelect: (EditorElement) -> Unit,
     modifier: Modifier = Modifier,
     showLabel: Boolean = true,
+    /** False when the content handles taps itself (header/composer parts). */
+    overlay: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val label = stringResource(element.labelRes)
@@ -711,15 +852,17 @@ private fun EditorZone(
         ),
     ) {
         content()
-        Box(
-            Modifier
-                .matchParentSize()
-                .semantics { contentDescription = label }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onSelect(element) },
-        )
+        if (overlay) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .semantics { contentDescription = label }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelect(element) },
+            )
+        }
         if (selected && showLabel) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -921,24 +1064,74 @@ private fun EditorPanelContent(
                     appearance.avatarShape,
                 ) { value -> setAppearance { it.copy(avatarShape = value) } }
             }
-            switchCard(
-                "header-avatar", MaterialSymbols.Rounded.Face, R.string.chat_header_show_avatar,
-                chat.headerOptions.showAvatar,
-            ) { value -> setHeader { it.copy(showAvatar = value) } }
-            layoutScaleCard("avatar-scale", R.string.layout_avatar_scale, chat.layout.avatarScale) {
-                setLayout { layout -> layout.copy(avatarScale = it) }
-            }
-            layoutOffsetCard("avatar-offset", R.string.layout_avatar_offset, chat.layout.avatarOffsetXDp) {
-                setLayout { layout -> layout.copy(avatarOffsetXDp = it) }
-            }
         }
 
-        EditorElement.WORK -> CardGroup {
+        EditorElement.TITLE -> CardGroup {
+            sliderCard(
+                "title-size", MaterialSymbols.Rounded.Text_fields, R.string.chat_header_title_size,
+                chat.headerOptions.clampedTitleScale,
+                ChatHeaderOptions.MIN_TITLE_SCALE..ChatHeaderOptions.MAX_TITLE_SCALE,
+                steps = 9,
+                valueLabel = { percentLabel(it) },
+            ) { value -> setHeader { it.copy(titleScale = value) } }
             menuCard(
-                "tool-display", MaterialSymbols.Rounded.Handyman, R.string.chat_appearance_tools,
-                ToolDisplay.entries.map { it to it.label },
-                appearance.toolDisplay,
-            ) { value -> setAppearance { it.copy(toolDisplay = value) } }
+                "title-alignment", MaterialSymbols.Rounded.Text_fields, R.string.chat_header_title_alignment,
+                HeaderTitleAlignment.entries.map { it to it.label },
+                chat.headerOptions.titleAlignment,
+            ) { value -> setHeader { it.copy(titleAlignment = value) } }
+            layoutOffsetCard("title-offset", R.string.layout_title_offset, chat.layout.titleOffsetXDp) {
+                setLayout { layout -> layout.copy(titleOffsetXDp = it) }
+            }
+            switchCard(
+                "show-agent", MaterialSymbols.Rounded.Face, R.string.chat_header_show_agent,
+                chat.headerOptions.showAgent,
+            ) { value -> setHeader { it.copy(showAgent = value) } }
+            switchCard(
+                "show-project", MaterialSymbols.Rounded.Folder, R.string.chat_header_show_project,
+                chat.headerOptions.showProject,
+            ) { value -> setHeader { it.copy(showProject = value) } }
+        }
+
+        EditorElement.MODEL -> CardGroup {
+            switchCard(
+                "show-model", MaterialSymbols.Rounded.Smart_toy, R.string.chat_header_show_model,
+                chat.headerOptions.showModel,
+            ) { value -> setHeader { it.copy(showModel = value) } }
+            layoutOffsetCard("model-offset", R.string.layout_model_offset, chat.layout.modelOffsetXDp) {
+                setLayout { layout -> layout.copy(modelOffsetXDp = it) }
+            }
+            switchCard(
+                "show-context", MaterialSymbols.Rounded.Tune, R.string.chat_settings_show_context,
+                chat.showContext,
+            ) { value -> update { it.copy(showContext = value) } }
+            menuCard(
+                "context-display", MaterialSymbols.Rounded.Tune, R.string.chat_settings_context_display,
+                ContextDisplay.entries.map { it to it.label },
+                chat.contextDisplay,
+            ) { display -> update { it.copy(contextDisplay = display) } }
+        }
+
+        EditorElement.GREETING -> CardGroup {
+            switchCard(
+                "show-greeting", MaterialSymbols.Rounded.Auto_awesome, R.string.chat_editor_greeting_show,
+                appearance.showGreeting,
+            ) { value -> setAppearance { it.copy(showGreeting = value) } }
+            if (appearance.showGreeting) {
+                sliderCard(
+                    "greeting-size", MaterialSymbols.Rounded.Text_fields, R.string.chat_editor_greeting_size,
+                    appearance.clampedGreetingScale,
+                    ChatAppearance.MIN_GREETING_SCALE..ChatAppearance.MAX_GREETING_SCALE,
+                    steps = 15,
+                    valueLabel = { percentLabel(it) },
+                ) { value -> setAppearance { it.copy(greetingScale = value) } }
+            }
+            switchCard(
+                "greeting-avatar", MaterialSymbols.Rounded.Smart_toy, R.string.chat_appearance_show_avatar,
+                appearance.showAvatar,
+            ) { value -> setAppearance { it.copy(showAvatar = value) } }
+        }
+
+        EditorElement.REASONING -> CardGroup {
             menuCard(
                 "reasoning-display", MaterialSymbols.Rounded.Neurology, R.string.chat_appearance_reasoning,
                 ReasoningDisplay.entries.map { it to it.label },
@@ -946,7 +1139,26 @@ private fun EditorPanelContent(
             ) { value -> setAppearance { it.copy(reasoningDisplay = value) } }
         }
 
-        EditorElement.TIME_BUTTONS -> CardGroup {
+        EditorElement.TOOLS -> CardGroup {
+            menuCard(
+                "tool-display", MaterialSymbols.Rounded.Handyman, R.string.chat_appearance_tools,
+                ToolDisplay.entries.map { it to it.label },
+                appearance.toolDisplay,
+            ) { value -> setAppearance { it.copy(toolDisplay = value) } }
+        }
+
+        EditorElement.ACTIONS -> CardGroup {
+            switchCard(
+                "reply-actions", MaterialSymbols.Rounded.Visibility, R.string.chat_appearance_reply_actions,
+                appearance.showReplyActions,
+            ) { value -> setAppearance { it.copy(showReplyActions = value) } }
+            switchCard(
+                "tokens", MaterialSymbols.Rounded.Tune, R.string.chat_settings_show_tokens,
+                chat.showTokenUsage,
+            ) { value -> update { it.copy(showTokenUsage = value) } }
+        }
+
+        EditorElement.TIME -> CardGroup {
             switchCard(
                 "message-time", MaterialSymbols.Rounded.Schedule, R.string.chat_appearance_message_time,
                 appearance.showMessageTime,
@@ -959,13 +1171,40 @@ private fun EditorPanelContent(
                 ) { value -> setAppearance { it.copy(messageTime = value) } }
             }
             switchCard(
-                "reply-actions", MaterialSymbols.Rounded.Visibility, R.string.chat_appearance_reply_actions,
-                appearance.showReplyActions,
-            ) { value -> setAppearance { it.copy(showReplyActions = value) } }
-            switchCard(
                 "tokens", MaterialSymbols.Rounded.Tune, R.string.chat_settings_show_tokens,
                 chat.showTokenUsage,
             ) { value -> update { it.copy(showTokenUsage = value) } }
+        }
+
+        EditorElement.ATTACH -> CardGroup {
+            switchCard(
+                "attach", MaterialSymbols.Rounded.Attach_file, R.string.composer_show_attach,
+                chat.composer.showAttachButton,
+            ) { value -> setComposer { it.copy(showAttachButton = value) } }
+            menuCard(
+                "attach-menu", MaterialSymbols.Rounded.Attach_file, R.string.chat_settings_attach_menu,
+                AttachMenuStyle.entries.map { it to it.label },
+                chat.attachMenu,
+            ) { value -> update { it.copy(attachMenu = value) } }
+        }
+
+        EditorElement.MIC -> CardGroup {
+            switchCard(
+                "mic", MaterialSymbols.Rounded.Mic, R.string.composer_show_mic,
+                chat.composer.showMicButton,
+            ) { value -> setComposer { it.copy(showMicButton = value) } }
+        }
+
+        EditorElement.SEND -> CardGroup {
+            menuCard(
+                "send-style", MaterialSymbols.Rounded.Send, R.string.composer_send_style,
+                ComposerSendStyle.entries.map { it to it.label },
+                chat.composer.sendStyle,
+            ) { value -> setComposer { it.copy(sendStyle = value) } }
+            switchCard(
+                "mic", MaterialSymbols.Rounded.Mic, R.string.composer_show_mic,
+                chat.composer.showMicButton,
+            ) { value -> setComposer { it.copy(showMicButton = value) } }
         }
 
         EditorElement.TEXT -> CardGroup {
@@ -1290,6 +1529,9 @@ private fun CardGroupScope.switchCard(
 }
 
 private val NAV_CLEARANCE = 76.dp
+private const val PANEL_ENTER_MS = 240
+private const val PANEL_EXIT_MS = 180
+private const val PANEL_SLIDE_DIVISOR = 8
 private val PANEL_MAX_HEIGHT = 340.dp
 private const val SAMPLE_TOKENS = 24_400
 private const val SAMPLE_REPLY_MS = 4_200L

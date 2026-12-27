@@ -1,6 +1,13 @@
 package dev.omma.md3agent.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,23 +51,42 @@ fun ChatSettingsScreen(onBack: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var showAllSettings by rememberSaveable { mutableStateOf(false) }
     val current = settings
-    if (!showAllSettings) {
-        if (current == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+    BackHandler(enabled = showAllSettings) { showAllSettings = false }
+    // Editor <-> full list slides/fades instead of cutting, both ways.
+    AnimatedContent(
+        targetState = showAllSettings,
+        transitionSpec = {
+            if (targetState) {
+                (slideInHorizontally(tween(SETTINGS_SWITCH_MS)) { it / SETTINGS_SWITCH_DIVISOR } +
+                    fadeIn(tween(SETTINGS_SWITCH_MS))) togetherWith
+                    (slideOutHorizontally(tween(SETTINGS_SWITCH_MS)) { -it / SETTINGS_SWITCH_DIVISOR } +
+                        fadeOut(tween(SETTINGS_SWITCH_MS)))
+            } else {
+                (slideInHorizontally(tween(SETTINGS_SWITCH_MS)) { -it / SETTINGS_SWITCH_DIVISOR } +
+                    fadeIn(tween(SETTINGS_SWITCH_MS))) togetherWith
+                    (slideOutHorizontally(tween(SETTINGS_SWITCH_MS)) { it / SETTINGS_SWITCH_DIVISOR } +
+                        fadeOut(tween(SETTINGS_SWITCH_MS)))
+            }
+        },
+        label = "chat-settings-switch",
+    ) { allSettings ->
+        if (!allSettings) {
+            if (current == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                ChatVisualEditor(
+                    chat = current.chat,
+                    update = viewModel::updateChat,
+                    onBack = onBack,
+                    onAllSettings = { showAllSettings = true },
+                )
             }
         } else {
-            ChatVisualEditor(
-                chat = current.chat,
-                update = viewModel::updateChat,
-                onBack = onBack,
-                onAllSettings = { showAllSettings = true },
-            )
+            ChatSettingsList(viewModel, settings, onBack = { showAllSettings = false })
         }
-        return
     }
-    BackHandler { showAllSettings = false }
-    ChatSettingsList(viewModel, settings, onBack = { showAllSettings = false })
 }
 
 @Composable
@@ -181,3 +207,6 @@ internal val ContextDisplay.label: Int
         ContextDisplay.RING -> R.string.chat_context_display_ring
         ContextDisplay.MENU -> R.string.chat_context_display_menu
     }
+
+private const val SETTINGS_SWITCH_MS = 320
+private const val SETTINGS_SWITCH_DIVISOR = 6

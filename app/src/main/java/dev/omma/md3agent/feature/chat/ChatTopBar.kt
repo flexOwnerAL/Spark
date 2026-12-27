@@ -2,7 +2,6 @@ package dev.omma.md3agent.feature.chat
 
 import dev.omma.md3agent.ui.components.morphPress
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -33,9 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +56,6 @@ import dev.omma.md3agent.feature.home.DeleteChatsDialog
 import dev.omma.md3agent.feature.home.NameDialog
 import dev.omma.md3agent.feature.models.label
 import dev.omma.md3agent.ui.components.BackButton
-import dev.omma.md3agent.ui.components.ChatBadge
 import dev.omma.md3agent.ui.haptics.clickHaptics
 
 private enum class ChatDialog { RENAME, DELETE, LOOK }
@@ -191,7 +186,7 @@ internal fun ClassicChatBar(
         // Start alignment uses the plain TopAppBar below (title at the
         // edge); only CENTER gets CenterAlignedTopAppBar. The layout
         // editor's title shift applies either way.
-        Box(Modifier.titleOffset(state)) {
+        Box(Modifier.fillMaxWidth().titleOffset(state)) {
             if (state.isStarted) {
                 StartedChatTitle(title, state, actions)
             } else {
@@ -199,7 +194,9 @@ internal fun ClassicChatBar(
             }
         }
     }
-    val navigation: @Composable () -> Unit = { if (options.showBackButton) BackButton(onBack) }
+    val navigation: @Composable () -> Unit = {
+        if (options.showBackButton) EditorPartTap(EditorPart.HEADER_BACK) { BackButton(onBack) }
+    }
     val actionsContent: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         if (state.isStarted) {
             // The single context toggle is ChatSettings.showContext: it gates
@@ -272,29 +269,18 @@ internal fun ClassicChatBar(
 @Composable
 private fun StartedChatTitle(title: String, state: ChatUiState, actions: ChatMenuActions) {
     val options = state.headerOptions
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (options.showAvatar) {
-            ChatBadge(
-                state.look,
-                size = BADGE_SIZE,
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = state.layout.avatarScale; scaleY = state.layout.avatarScale
-                        translationX = state.layout.avatarOffsetXDp.dp.toPx()
-                    }
-                    .clip(CircleShape).morphPress(restRadius = 16.dp, pressedRadius = 4.dp, pressedScale = 0.94f).clickable(onClickLabel = stringResource(R.string.chat_look_title), onClick = actions.look),
-            )
-        }
-        Column(
-            horizontalAlignment = if (state.titleCentered()) Alignment.CenterHorizontally else Alignment.Start,
-        ) {
-            HeaderTitleModelRow(title, state, actions)
-            if (options.showAgent || options.showProject) {
-                // The model is in the title row above; classic shows the
-                // meter as a pill in the actions row, so the subtitle line
-                // repeats neither.
-                HeaderSubtitleLine(state, actions, includeContext = false, includeModel = false)
-            }
+    // No chat avatar icon in the header (it ate title width); the menu
+    // button on the right is the only trailing control.
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (state.titleCentered()) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
+        HeaderTitleModelRow(title, state, actions, Modifier.fillMaxWidth())
+        if (options.showAgent || options.showProject) {
+            // The model is in the title row above; classic shows the
+            // meter as a pill in the actions row, so the subtitle line
+            // repeats neither.
+            HeaderSubtitleLine(state, actions, includeContext = false, includeModel = false)
         }
     }
 }
@@ -308,8 +294,10 @@ private fun ChatUiState.modelLabel(): String? = modelName?.let { name ->
 private fun ChatMenu(state: ChatUiState, actions: ChatMenuActions) {
     var open by rememberSaveable { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
-            Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
+        EditorPartTap(EditorPart.HEADER_MENU) {
+            IconButton(onClick = { open = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                Icon(MaterialSymbols.Rounded.More_vert, contentDescription = stringResource(R.string.chat_more_options))
+            }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.clickHaptics()) {
             ChatMenuItems(state, actions) { open = false }
@@ -398,7 +386,6 @@ internal fun ColumnScope.ChatMenuItems(state: ChatUiState, actions: ChatMenuActi
 }
 
 private const val LABEL_SEPARATOR = " · "
-private val BADGE_SIZE = 40.dp
 private val MENU_RING_SIZE = 24.dp
 
 private val DEFAULT_HEADER_ORDER = listOf(HeaderPart.BACK, HeaderPart.TITLE, HeaderPart.MENU)

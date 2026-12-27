@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Code
+import com.composables.icons.materialsymbols.rounded.Download
 import com.composables.icons.materialsymbols.rounded.Face
 import com.composables.icons.materialsymbols.rounded.Gavel
 import com.composables.icons.materialsymbols.rounded.Open_in_new
@@ -56,8 +57,9 @@ import dev.omma.md3agent.ui.components.groupedListColors
 
 @Composable
 fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
-    val viewModel = appViewModel { AboutViewModel(it.updates, it.updateInstaller) }
+    val viewModel = appViewModel { AboutViewModel(it.updates, it.updateInstaller, it.settings) }
     val check by viewModel.check.collectAsStateWithLifecycle()
+    val autoUpdateCheck by viewModel.autoUpdateCheck.collectAsStateWithLifecycle()
     val installState by viewModel.installState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val available = (check as? UpdateCheck.Done)?.status as? UpdateStatus.Available
@@ -93,6 +95,15 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
                 onInstall = viewModel::installDownloaded,
                 onGrantPermission = viewModel::grantInstallPermission,
                 onRetry = viewModel::retryUpdate,
+                modifier = Modifier.padding(bottom = 14.dp),
+            )
+            SwitchCard(
+                icon = MaterialSymbols.Rounded.Download,
+                title = stringResource(R.string.update_auto_check_title),
+                summary = stringResource(R.string.update_auto_check_summary),
+                checked = autoUpdateCheck,
+                onCheckedChange = viewModel::setAutoUpdateCheck,
+                shape = segmentShape(0, 1),
                 modifier = Modifier.padding(bottom = 14.dp),
             )
             SegmentedListItem(
