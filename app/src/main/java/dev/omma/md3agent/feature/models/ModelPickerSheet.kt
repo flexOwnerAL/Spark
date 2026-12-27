@@ -1,0 +1,300 @@
+package dev.omma.md3agent.feature.models
+
+import dev.omma.md3agent.ui.components.morphPress
+
+import dev.omma.md3agent.ui.components.AppBottomSheet
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Image
+import com.composables.icons.materialsymbols.rounded.Neurology
+import com.composables.icons.materialsymbols.rounded.Refresh
+import com.composables.icons.materialsymbols.rounded.Tune
+import com.composables.icons.materialsymbols.rounded.Auto_awesome
+import com.composables.icons.materialsymbols.rounded.Restore_from_trash
+import com.composables.icons.materialsymbols.rounded.Visibility
+import com.composables.icons.materialsymbols.roundedfilled.Check_circle
+import dev.omma.md3agent.R
+import dev.omma.md3agent.data.settings.JailbreakPreset
+import dev.omma.md3agent.data.settings.ModelSelection
+import dev.omma.md3agent.ui.components.ShapeBadge
+import dev.omma.md3agent.llm.models.ModelVendor
+import dev.omma.md3agent.ui.components.SearchField
+import dev.omma.md3agent.ui.components.bottomEdgeFade
+import dev.omma.md3agent.ui.components.appViewModel
+import dev.omma.md3agent.ui.text.asString
+import dev.omma.md3agent.ui.components.iconRes
+import androidx.compose.ui.res.painterResource
+import dev.omma.md3agent.ui.haptics.clickHaptics
+
+private enum class PickerTab(@StringRes val label: Int) {
+    MODEL(R.string.picker_tab_model),
+    AGENTS(R.string.picker_tab_agents),
+    JAILBREAKS(R.string.picker_tab_jailbreaks),
+}
+
+@Composable
+fun ModelPickerSheet(
+    model: ModelSelection?,
+    agentId: String?,
+    onSelectModel: (ModelSelection) -> Unit,
+    onSelectAgent: (String) -> Unit,
+    onDismiss: () -> Unit,
+    jailbreakId: String? = null,
+    onSelectJailbreak: ((String?) -> Unit)? = null,
+) {
+    val viewModel = appViewModel(key = "model-picker") { ModelPickerViewModel(model?.providerId, it.settings, it.modelCatalog) }
+    val agents by viewModel.agents.collectAsStateWithLifecycle()
+    val showsAgents by viewModel.showsAgents.collectAsStateWithLifecycle()
+    val jailbreaks by viewModel.jailbreaks.collectAsStateWithLifecycle()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var tab by rememberSaveable { mutableStateOf(PickerTab.MODEL) }
+    val modelListState = rememberLazyListState()
+
+    AppBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.clickHaptics()) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(SHEET_HEIGHT_FRACTION)) {
+            val tabs = buildList {
+                add(PickerTab.MODEL)
+                if (showsAgents) add(PickerTab.AGENTS)
+                if (onSelectJailbreak != null) add(PickerTab.JAILBREAKS)
+            }
+            if (tabs.size > 1) PickerTabs(tabs, tab, onSelect = { tab = it })
+            when (if (tab in tabs) tab else PickerTab.MODEL) {
+                PickerTab.MODEL -> ModelTab(viewModel, model, onSelectModel, onDismiss, modelListState)
+                PickerTab.AGENTS -> AgentList(agents, selectedId = agentId, onPick = { onSelectAgent(it.id) }, modifier = Modifier.weight(1f).bottomEdgeFade(color = MaterialTheme.colorScheme.surfaceContainerLow, underNavigationBar = false))
+                PickerTab.JAILBREAKS -> JailbreakList(
+                    presets = jailbreaks,
+                    selectedId = jailbreakId,
+                    onPick = { onSelectJailbreak?.invoke(it) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickerTabs(tabs: List<PickerTab>, selected: PickerTab, onSelect: (PickerTab) -> Unit) {
+    PrimaryTabRow(selectedTabIndex = tabs.indexOf(selected).coerceAtLeast(0), containerColor = Color.Transparent) {
+        tabs.forEach { tab ->
+            Tab(selected = tab == selected, onClick = { onSelect(tab) }, text = { Text(stringResource(tab.label)) })
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.ModelTab(
+    viewModel: ModelPickerViewModel,
+    current: ModelSelection?,
+    onSelect: (ModelSelection) -> Unit,
+    onDismiss: () -> Unit,
+    listState: LazyListState,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val query by viewModel.queryText.collectAsStateWithLifecycle()
+    val capabilities by viewModel.activeCapabilities.collectAsStateWithLifecycle()
+    val vendor by viewModel.activeVendor.collectAsStateWithLifecycle()
+    val currentHere = current?.takeIf { it.providerId == state.providerId } ?: state.remembered
+
+    if (state.providers.size > 1) {
+        ChipRow {
+            state.providers.forEach { provider ->
+                FilterChip(
+                    selected = provider.id == state.providerId,
+                    onClick = { viewModel.selectProvider(provider.id) },
+                    label = { Text(provider.name) },
+                 modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),)
+            }
+        }
+    }
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
+    val filtersActive = capabilities.isNotEmpty() || vendor != null
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        SearchField(query, viewModel::search, stringResource(R.string.model_search), Modifier.weight(1f))
+        FilledTonalIconToggleButton(checked = filtersOpen || filtersActive, onCheckedChange = { filtersOpen = !filtersOpen }, modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+            Icon(MaterialSymbols.Rounded.Tune, contentDescription = stringResource(R.string.model_filters))
+        }
+        if (state.isRefreshing) {
+            LoadingIndicator(Modifier.size(48.dp))
+        } else {
+            IconButton(onClick = viewModel::refresh, modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) { Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(R.string.model_refresh)) }
+        }
+    }
+    AnimatedVisibility(filtersOpen || filtersActive) {
+        ChipRow {
+            CapabilityChip(CapabilityFilter.VISION in capabilities, MaterialSymbols.Rounded.Visibility, R.string.model_filter_vision) { viewModel.toggle(CapabilityFilter.VISION) }
+            CapabilityChip(CapabilityFilter.REASONING in capabilities, MaterialSymbols.Rounded.Neurology, R.string.model_filter_reasoning) { viewModel.toggle(CapabilityFilter.REASONING) }
+            CapabilityChip(CapabilityFilter.IMAGES in capabilities, MaterialSymbols.Rounded.Image, R.string.model_filter_images) { viewModel.toggle(CapabilityFilter.IMAGES) }
+            if (state.vendors.isNotEmpty()) VerticalDivider(Modifier.padding(vertical = 8.dp).size(width = 1.dp, height = 24.dp).align(Alignment.CenterVertically))
+            state.vendors.forEach { item -> VendorChip(item, item == vendor) { viewModel.toggle(item) } }
+        }
+    }
+    state.error?.let {
+        Text(it.asString(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    }
+    currentHere?.let { selection ->
+        val traits = viewModel.traitsOf(selection)
+        if (traits.reasoning) {
+            ReasoningPicker(
+                efforts = traits.reasoningEfforts,
+                selected = selection.reasoningEffort,
+                onSelect = { onSelect(selection.copy(reasoningEffort = it)) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+    }
+    ModelList(
+        rows = state.rows,
+        selectedId = currentHere?.modelId,
+        onPick = { row ->
+            onSelect(viewModel.selection(row, current))
+            onDismiss()
+        },
+        modifier = Modifier.weight(1f).bottomEdgeFade(color = MaterialTheme.colorScheme.surfaceContainerLow, underNavigationBar = false),
+        listState = listState,
+    )
+}
+
+@Composable
+internal fun PickerHeader(label: String, isRefreshing: Boolean, onRefresh: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 24.dp, end = 12.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        if (isRefreshing) {
+            LoadingIndicator(Modifier.size(40.dp))
+        } else if (onRefresh != null) {
+            IconButton(onClick = onRefresh, shapes = IconButtonDefaults.shapes(), modifier = Modifier.morphPress(restRadius = 24.dp, pressedRadius = 4.dp, pressedScale = 0.90f)) {
+                Icon(MaterialSymbols.Rounded.Refresh, contentDescription = stringResource(R.string.model_refresh))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChipRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun CapabilityChip(selected: Boolean, icon: ImageVector, label: Int, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(stringResource(label)) },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
+     modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),)
+}
+
+@Composable
+private fun VendorChip(vendor: ModelVendor, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(vendor.displayName) },
+        leadingIcon = { Icon(painterResource(vendor.iconRes), contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
+     modifier = Modifier.morphPress(restRadius = 20.dp, pressedRadius = 4.dp, pressedScale = 0.92f),)
+}
+
+internal val PickerListPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)
+
+private const val SHEET_HEIGHT_FRACTION = 0.92f
+
+@Composable
+private fun JailbreakList(presets: List<JailbreakPreset>, selectedId: String?, onPick: (String?) -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        item(key = "none") {
+            SegmentedListItem(
+                onClick = { onPick(null) },
+                selected = selectedId == null,
+                shapes = ListItemDefaults.segmentedShapes(0, presets.size + 1),
+                colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceContainer, selectedContainerColor = colors.secondaryContainer),
+                leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Restore_from_trash) },
+                trailingContent = if (selectedId == null) {
+                    { Icon(MaterialSymbols.RoundedFilled.Check_circle, contentDescription = null, tint = colors.primary) }
+                } else {
+                    null
+                },
+            ) { Text(stringResource(R.string.jailbreak_reset), style = MaterialTheme.typography.titleMediumEmphasized) }
+        }
+        itemsIndexed(presets, key = { _, preset -> preset.id }) { index, preset ->
+            val selected = preset.id == selectedId
+            SegmentedListItem(
+                onClick = { onPick(preset.id) },
+                selected = selected,
+                shapes = ListItemDefaults.segmentedShapes(index + 1, presets.size + 1),
+                colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceContainer, selectedContainerColor = colors.secondaryContainer),
+                leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Auto_awesome) },
+                supportingContent = {
+                    Text(
+                        preset.description.ifBlank { preset.tags.joinToString(", ") },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                },
+                trailingContent = if (selected) {
+                    { Icon(MaterialSymbols.RoundedFilled.Check_circle, contentDescription = null, tint = colors.primary) }
+                } else {
+                    null
+                },
+            ) { Text(preset.name, style = MaterialTheme.typography.titleMediumEmphasized) }
+        }
+    }
+}

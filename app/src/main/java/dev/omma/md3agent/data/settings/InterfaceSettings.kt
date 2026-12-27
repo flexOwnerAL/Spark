@@ -1,0 +1,85 @@
+package dev.omma.md3agent.data.settings
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class InterfaceSettings(
+    val haptics: Boolean = true,
+    val hapticStrength: Float = DEFAULT_HAPTIC_STRENGTH,
+    val swipeRight: SwipeAction = SwipeAction.TRASH,
+    val swipeLeft: SwipeAction = SwipeAction.ARCHIVE,
+    val lastUpdateCheckAt: Long = 0,
+    val dismissedUpdateVersion: String = "",
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val themeAccent: ThemeAccent = ThemeAccent.SPARK,
+    /** Saved user themes; the active one (if any) wins over [themeAccent]. */
+    val customThemes: List<CustomTheme> = emptyList(),
+    val activeCustomThemeId: String? = null,
+    /** Pure-black surfaces in the dark theme (AMOLED). */
+    val amoledBlack: Boolean = true,
+) {
+    val activeCustomTheme: CustomTheme?
+        get() = customThemes.firstOrNull { it.id == activeCustomThemeId }
+
+    /** Mode that actually applies: a custom theme carries its own. */
+    val effectiveThemeMode: ThemeMode
+        get() = activeCustomTheme?.mode ?: themeMode
+
+    fun withAccent(accent: ThemeAccent): InterfaceSettings =
+        copy(themeAccent = accent, activeCustomThemeId = null)
+
+    fun withCustomThemeApplied(id: String): InterfaceSettings =
+        if (customThemes.any { it.id == id }) copy(activeCustomThemeId = id) else this
+
+    fun withCustomThemeSaved(theme: CustomTheme, apply: Boolean): InterfaceSettings {
+        val index = customThemes.indexOfFirst { it.id == theme.id }
+        val themes = if (index == -1) customThemes + theme else customThemes.toMutableList().also { it[index] = theme }
+        return copy(
+            customThemes = themes,
+            activeCustomThemeId = if (apply) theme.id else activeCustomThemeId,
+        )
+    }
+
+    fun withCustomThemeRemoved(id: String): InterfaceSettings = copy(
+        customThemes = customThemes.filterNot { it.id == id },
+        activeCustomThemeId = activeCustomThemeId.takeIf { it != id },
+    )
+
+    fun withThemeMode(mode: ThemeMode): InterfaceSettings {
+        val active = activeCustomTheme ?: return copy(themeMode = mode)
+        return withCustomThemeSaved(active.copy(mode = mode), apply = true)
+    }
+
+    companion object {
+        const val DEFAULT_HAPTIC_STRENGTH = 0.85f
+        const val MIN_HAPTIC_STRENGTH = 0.2f
+    }
+}
+
+/** A user-made theme: one seed colour, everything else is derived from it. */
+@Serializable
+data class CustomTheme(
+    val id: String,
+    val name: String,
+    /** Seed colour as an ARGB value (alpha is ignored, the colour is opaque). */
+    val seedArgb: Long,
+    val mode: ThemeMode = ThemeMode.SYSTEM,
+    val style: ThemePaletteStyle = ThemePaletteStyle.TONAL_SPOT,
+)
+
+/** How colourful the palettes derived from a seed are. */
+@Serializable
+enum class ThemePaletteStyle { TONAL_SPOT, VIBRANT, EXPRESSIVE, NEUTRAL, MONOCHROME }
+
+@Serializable
+enum class SwipeAction { NONE, TRASH, ARCHIVE, MOVE }
+
+@Serializable
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Serializable
+enum class ThemeAccent {
+    SPARK, DYNAMIC, BLUE, VIOLET, PINK, GREEN, ORANGE, TEAL,
+    RED, CORAL, AMBER, LIME, MINT, CYAN, INDIGO, FUCHSIA, BROWN, SLATE,
+    LAVENDER, PEACH, OLIVE, NAVY, ROSE, GOLD,
+}
