@@ -148,25 +148,25 @@ internal fun ClassicChatBar(
 ) {
     val options = state.headerOptions
     val colors = MaterialTheme.colorScheme
-    // Over a gradient chat background the bar must not paint its own opaque
-    // band: the gradient already runs full-height behind it, so a fade /
-    // translucent choice becomes transparent (or barely tinted) and the
-    // header blends into the same gradient with no stripe underneath.
     val overGradient = state.appearance.hasGradientBackground
+    // Fade backgrounds (FADE / BLUR_FADE / TRANSPARENT) paint no container
+    // band of their own: the same gradient as the overlay headers is drawn
+    // behind the bar and eases out below it via headerBackground, using the
+    // fadeStrength / fadeHeightDp settings. Over a gradient chat background
+    // that gradient is only a light surface scrim, so no stripe appears.
+    val fadeBackground = options.background == HeaderBackground.FADE ||
+        options.background == HeaderBackground.BLUR_FADE ||
+        options.background == HeaderBackground.TRANSPARENT
     val container = when (options.background) {
         HeaderBackground.ACCENT -> colors.primaryContainer.copy(alpha = options.clampedOpacity)
         HeaderBackground.TRANSLUCENT ->
             colors.surfaceContainer.copy(alpha = (if (overGradient) 0.45f else 0.72f) * options.clampedOpacity)
-        HeaderBackground.BLUR_FADE ->
-            if (overGradient) Color.Transparent
-            else colors.surfaceContainer.copy(alpha = 0.72f * options.clampedOpacity)
-        HeaderBackground.TRANSPARENT -> Color.Transparent
-        HeaderBackground.FADE ->
-            if (overGradient) Color.Transparent else colors.background.copy(alpha = options.clampedOpacity)
+        HeaderBackground.FADE, HeaderBackground.BLUR_FADE, HeaderBackground.TRANSPARENT -> Color.Transparent
         HeaderBackground.SOLID -> colors.background.copy(alpha = options.clampedOpacity)
         HeaderBackground.GRADIENT -> colors.primaryContainer.copy(alpha = options.clampedOpacity)
         HeaderBackground.INVERSE -> colors.inverseSurface.copy(alpha = options.clampedOpacity)
     }
+    val barModifier = if (fadeBackground) modifier.headerBackground(options, overGradient = overGradient) else modifier
     val barColors = TopAppBarDefaults.topAppBarColors(
         containerColor = container,
         scrolledContainerColor = container,
@@ -202,7 +202,7 @@ internal fun ClassicChatBar(
             actions = actionsContent,
             windowInsets = windowInsets,
             colors = barColors,
-            modifier = modifier,
+            modifier = barModifier,
         )
     } else {
         TopAppBar(
@@ -211,7 +211,7 @@ internal fun ClassicChatBar(
             actions = actionsContent,
             windowInsets = windowInsets,
             colors = barColors,
-            modifier = modifier,
+            modifier = barModifier,
         )
     }
 }

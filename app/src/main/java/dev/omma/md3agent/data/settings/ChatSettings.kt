@@ -90,12 +90,34 @@ data class ChatHeaderOptions(
     val titleAlignment: HeaderTitleAlignment = HeaderTitleAlignment.CENTER,
     /** Header background opacity, [MIN_OPACITY]..[MAX_OPACITY]. */
     val opacity: Float = 1f,
+    /**
+     * Strength of the gradient fade under the header, 0..1. For
+     * [HeaderBackground.TRANSPARENT] this is the alpha of the light scrim
+     * behind the title (0 = fully transparent, the old behaviour); for
+     * FADE / BLUR_FADE it scales their fade alphas, with
+     * [DEFAULT_FADE_STRENGTH] reproducing the original look.
+     */
+    val fadeStrength: Float = DEFAULT_FADE_STRENGTH,
+    /** How far below the header the fade tail reaches, in dp, 0..[MAX_FADE_HEIGHT_DP]. */
+    val fadeHeightDp: Int = DEFAULT_FADE_HEIGHT_DP,
 ) {
     val clampedOpacity: Float get() = opacity.coerceIn(MIN_OPACITY, MAX_OPACITY)
+
+    val clampedFadeStrength: Float
+        get() = if (fadeStrength.isFinite()) fadeStrength.coerceIn(MIN_FADE_STRENGTH, MAX_FADE_STRENGTH)
+        else DEFAULT_FADE_STRENGTH
+
+    val clampedFadeHeightDp: Int get() = fadeHeightDp.coerceIn(MIN_FADE_HEIGHT_DP, MAX_FADE_HEIGHT_DP)
 
     companion object {
         const val MIN_OPACITY = 0.35f
         const val MAX_OPACITY = 1f
+        const val MIN_FADE_STRENGTH = 0f
+        const val MAX_FADE_STRENGTH = 1f
+        const val DEFAULT_FADE_STRENGTH = 0.45f
+        const val MIN_FADE_HEIGHT_DP = 0
+        const val MAX_FADE_HEIGHT_DP = 96
+        const val DEFAULT_FADE_HEIGHT_DP = 40
     }
 }
 
@@ -107,6 +129,7 @@ enum class HeaderBackground {
     BLUR_FADE,
     SOLID,
     TRANSLUCENT,
+    /** No header band of its own — only a light gradient fade (fadeStrength / fadeHeightDp). */
     TRANSPARENT,
     /** primaryContainer tint. */
     ACCENT,

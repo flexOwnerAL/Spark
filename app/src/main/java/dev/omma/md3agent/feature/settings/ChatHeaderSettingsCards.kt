@@ -27,6 +27,8 @@ import com.composables.icons.materialsymbols.rounded.Arrow_back
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Face
 import com.composables.icons.materialsymbols.rounded.Folder
+import com.composables.icons.materialsymbols.rounded.Gradient
+import com.composables.icons.materialsymbols.rounded.Height
 import com.composables.icons.materialsymbols.rounded.Menu
 import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Pie_chart
@@ -75,6 +77,33 @@ internal fun CardGroupScope.headerOptionCards(
             onCommit = { value -> set { it.copy(opacity = value) } },
             shape = shape,
         )
+    }
+    if (options.background == HeaderBackground.FADE ||
+        options.background == HeaderBackground.BLUR_FADE ||
+        options.background == HeaderBackground.TRANSPARENT
+    ) {
+        card { shape ->
+            SliderCard(
+                icon = MaterialSymbols.Rounded.Gradient,
+                title = stringResource(R.string.chat_header_fade_strength),
+                value = options.clampedFadeStrength,
+                range = ChatHeaderOptions.MIN_FADE_STRENGTH..ChatHeaderOptions.MAX_FADE_STRENGTH,
+                valueLabel = { "${(it * 100).roundToInt()}%" },
+                onCommit = { value -> set { it.copy(fadeStrength = value) } },
+                shape = shape,
+            )
+        }
+        card { shape ->
+            SliderCard(
+                icon = MaterialSymbols.Rounded.Height,
+                title = stringResource(R.string.chat_header_fade_height),
+                value = options.clampedFadeHeightDp.toFloat(),
+                range = ChatHeaderOptions.MIN_FADE_HEIGHT_DP.toFloat()..ChatHeaderOptions.MAX_FADE_HEIGHT_DP.toFloat(),
+                valueLabel = { "${it.roundToInt()} dp" },
+                onCommit = { value -> set { it.copy(fadeHeightDp = value.roundToInt()) } },
+                shape = shape,
+            )
+        }
     }
     card { shape ->
         MenuCard(

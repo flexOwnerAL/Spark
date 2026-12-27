@@ -96,8 +96,11 @@ import dev.omma.md3agent.tools.utility.CalculateTool
 import dev.omma.md3agent.tools.utility.CryptoPriceTool
 import dev.omma.md3agent.tools.utility.DictionaryTool
 import dev.omma.md3agent.tools.utility.GeocodeTool
+import dev.omma.md3agent.tools.utility.IpLookupTool
+import dev.omma.md3agent.tools.utility.IssPositionTool
 import dev.omma.md3agent.tools.utility.NewsHeadlinesTool
 import dev.omma.md3agent.tools.utility.PublicHolidaysTool
+import dev.omma.md3agent.tools.utility.SunriseSunsetTool
 import dev.omma.md3agent.tools.utility.WikipediaTool
 import dev.omma.md3agent.tools.utility.ConvertCurrencyTool
 import dev.omma.md3agent.tools.utility.ConvertUnitsTool
@@ -252,6 +255,9 @@ class AppContainer(context: Context) {
             NewsHeadlinesTool(httpClients),
             CryptoPriceTool(httpClients),
             PublicHolidaysTool(httpClients),
+            IpLookupTool(httpClients),
+            SunriseSunsetTool(httpClients),
+            IssPositionTool(httpClients),
             SaveNoteTool(deviceFiles),
             ReadNotesTool(deviceFiles),
             DeleteNoteTool(deviceFiles),

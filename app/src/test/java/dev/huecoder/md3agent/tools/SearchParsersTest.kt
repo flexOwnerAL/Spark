@@ -1,10 +1,12 @@
 package dev.omma.md3agent.tools
 
+import dev.omma.md3agent.net.HttpStatusException
 import dev.omma.md3agent.tools.utility.RssFeed
 import dev.omma.md3agent.tools.web.BingHtml
 import dev.omma.md3agent.tools.web.BingRss
 import dev.omma.md3agent.tools.web.DuckDuckGoHtml
 import dev.omma.md3agent.tools.web.DuckDuckGoLite
+import dev.omma.md3agent.tools.web.WikipediaOpenSearch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,6 +47,54 @@ class SearchParsersTest {
         assertEquals("https://kotlinlang.org/", hits[0].url)
         assertEquals("Kotlin is concise.", hits[0].snippet)
         assertEquals("https://example.com/a?x=1&y=2", hits[1].url)
+    }
+
+    @Test
+    fun `bing html survives attribute order and extra classes`() {
+        val html = """
+            <ol id="b_results">
+            <li data-id iid=SERP.1 class="b_algo"><h2><a href="https://example.com/one">One</a></h2>
+            <div class="b_caption b_snippet"><p>First</p></div></li>
+            <li class='b_algo b_algoBorder' data-id="SERP.2"><a data-id="x" href="https://example.com/two"><h2>Two</h2></a>
+            <div data-id="y" class="b_caption"><p>Second</p></div></li>
+            <li class="b_ad"><h2><a href="https://ads.example.com/">Ad</a></h2></li>
+            </ol>
+        """.trimIndent()
+        val hits = BingHtml.parse(html)
+        assertEquals(2, hits.size)
+        assertEquals("https://example.com/one", hits[0].url)
+        assertEquals("First", hits[0].snippet)
+        assertEquals("Two", hits[1].title)
+        assertEquals("Second", hits[1].snippet)
+    }
+
+    @Test
+    fun `wikipedia opensearch arrays become hits`() {
+        val body = """["six seven meme",["Six seven meme","Six or Seven Times"],["",""],""" +
+            """["https://en.wikipedia.org/wiki/Six_seven_meme","https://en.wikipedia.org/wiki/Six_or_Seven_Times"]]"""
+        val hits = WikipediaOpenSearch.parse(body)
+        assertEquals(2, hits.size)
+        assertEquals("Six seven meme", hits[0].title)
+        assertEquals("https://en.wikipedia.org/wiki/Six_seven_meme", hits[0].url)
+        assertEquals("", hits[0].snippet)
+        assertTrue(WikipediaOpenSearch.parse("""["сикс севен",[],[],[]]""").isEmpty())
+        assertTrue(WikipediaOpenSearch.parse("<html>not json</html>").isEmpty())
+    }
+
+    @Test
+    fun `http errors never carry raw markup`() {
+        val captcha = HttpStatusException(
+            403,
+            "<!DOCTYPE html><html><head><title>Captcha</title></head><body>Solve it</body></html>",
+        )
+        assertEquals("HTTP 403", captcha.message)
+        assertEquals("HTTP 429", HttpStatusException(429, "  <html>slow down</html>").message)
+        assertEquals("HTTP 500", HttpStatusException(500, "").message)
+        assertEquals("HTTP 502: Bad gateway", HttpStatusException(502, "Bad gateway").message)
+        val json = HttpStatusException(401, """{"detail":{"message":"Invalid API key"}}""")
+        assertEquals("""HTTP 401: {"detail":{"message":"Invalid API key"}}""", json.message)
+        val long = HttpStatusException(400, "x".repeat(300))
+        assertEquals("HTTP 400: " + "x".repeat(80), long.message)
     }
 
     @Test

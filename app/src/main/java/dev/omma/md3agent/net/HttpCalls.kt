@@ -13,7 +13,37 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class HttpStatusException(val code: Int, bodyExcerpt: String) : IOException("HTTP $code: $bodyExcerpt")
+/**
+ * An HTTP error whose message is safe to show the user/model: never raw
+ * markup. A markup body (captcha pages, firewall HTML…) collapses to just
+ * "HTTP 403"; a plain-text/JSON body keeps a short cleaned excerpt.
+ */
+class HttpStatusException(val code: Int, bodyExcerpt: String) : IOException(describe(code, bodyExcerpt)) {
+    private companion object {
+        const val MAX_DETAIL_CHARS = 80
+        val tagLike = Regex("<[a-zA-Z/!][^>]*>")
+        val whitespace = Regex("\\s+")
+
+        fun describe(code: Int, bodyExcerpt: String): String {
+            val body = bodyExcerpt.trim { it.isWhitespace() || it == '\uFEFF' }
+            // Markup in, nothing out: stripped captcha/firewall text is
+            // noise, and the raw HTML must never reach a chat or a prompt.
+            if (body.isEmpty() || body.startsWith("<")) return "HTTP $code"
+            val cleaned = body.replace(tagLike, " ")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&nbsp;", " ")
+                .replace("&amp;", "&")
+                .replace(whitespace, " ")
+                .trim()
+                .take(MAX_DETAIL_CHARS)
+                .trimEnd()
+            return if (cleaned.isEmpty()) "HTTP $code" else "HTTP $code: $cleaned"
+        }
+    }
+}
 
 suspend fun OkHttpClient.fetchText(
     request: Request,

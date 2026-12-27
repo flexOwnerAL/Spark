@@ -17,12 +17,15 @@ class AppVersion private constructor(private val parts: List<Int>, val label: St
     override fun toString() = label
 
     companion object {
-        private val NUMERIC = Regex("""^v?(\d+(?:\.\d+)*)""")
+        private val NUMERIC = Regex("""^v?(\d+(?:\.\d+)*)(?:-emy(\d+))?""")
 
         fun parse(raw: String): AppVersion? {
             val match = NUMERIC.find(raw.trim()) ?: return null
             val numbers = match.groupValues[1]
-            return AppVersion(numbers.split('.').map(String::toInt), numbers)
+            val emy = match.groupValues[2].toIntOrNull()
+            val parts = numbers.split('.').map(String::toInt) + listOf(emy ?: 0)
+            val label = if (emy != null) "$numbers-emy$emy" else numbers
+            return AppVersion(parts, label)
         }
     }
 }

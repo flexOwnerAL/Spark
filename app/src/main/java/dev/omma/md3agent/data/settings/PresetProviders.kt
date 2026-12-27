@@ -3,8 +3,7 @@ package dev.omma.md3agent.data.settings
 import java.net.URI
 
 /**
- * Providers preinstalled for Эми (this APK is built only for her, the keys are
- * hers). They are seeded once, on first launch or by a one-time migration for
+ * Providers preinstalled without API keys; add your own key in the app. They are seeded once, on first launch or by a one-time migration for
  * an install that already has providers (see SettingsRepository); after that
  * they are ordinary profiles the user can edit or delete for good.
  *
@@ -32,25 +31,22 @@ object PresetProviders {
             id = AGNES_ID,
             name = "Agnes",
             baseUrl = "https://api.agnes-ai.cn/v1",
-            apiKey = "YOUR_API_KEY",
-            apiKeys = listOf(
-                "YOUR_API_KEY",
-                "YOUR_API_KEY",
-            ),
+            apiKey = "",
+            apiKeys = emptyList(),
             format = ApiFormat.OPENAI,
         ),
         ProviderProfile(
             id = BYNARA_ID,
             name = "Bynara",
             baseUrl = "https://router.bynara.id/v1",
-            apiKey = "YOUR_API_KEY",
+            apiKey = "",
             format = ApiFormat.OPENAI,
         ),
         ProviderProfile(
             id = PUBLIC_AI_ID,
             name = "PublicAI",
             baseUrl = "https://api.publicai.co/v1",
-            apiKey = "YOUR_API_KEY",
+            apiKey = "",
             format = ApiFormat.OPENAI,
         ),
     )

@@ -9,7 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.FormBody
@@ -31,17 +33,23 @@ data class SearchResults(val query: String, val results: List<SearchHit>)
  * engine is having a bad day.
  *
  * The keyless chain (checked live with curl on 2026-12-27) is:
- * 1. Bing RSS (`bing.com/search?format=rss`) — 200 in ~0.65 s, ~5 KB of clean
- *    XML with 10 results, no captcha, direct result URLs.
- * 2. Bing HTML — 200 in ~0.66 s, parseable `b_algo` blocks.
+ * 1. Bing RSS (`bing.com/search?format=rss`) — clean XML with 10 results,
+ *    no captcha, direct result URLs. Locale goes in as `mkt=ru-RU` (+`cc=RU`
+ *    when the locale has a country); `setlang=ru` must NOT be sent — it
+ *    makes Bing answer an empty feed (0 items) for a Russian query.
+ * 2. Bing HTML — parseable `b_algo` blocks, but only with a desktop
+ *    User-Agent: the mobile markup has no `b_algo` blocks at all.
  * 3. DuckDuckGo Lite — real results on a residential connection, but answers
  *    with an "anomaly" captcha (HTTP 202) from datacenter IPs.
- * 4. DuckDuckGo HTML — same captcha behaviour as Lite; kept as the last try
- *    because it was the previous behaviour and works from phones.
- * Brave HTML (429 slider captcha), Ecosia (403 firewall), Startpage (Anubis
- * proof-of-work), Google HTML (JS shell, no results) and dl.google.com
- * (302 to Chrome, /search is 404 — it is a download host, not search) were
- * all checked and are not usable keyless, so they are not in the chain.
+ * 4. DuckDuckGo HTML — same captcha behaviour as Lite; kept because it was
+ *    the previous behaviour and works from phones.
+ * 5. Wikipedia opensearch API — encyclopedia titles only, but it always
+ *    answers, so a search degrades to something instead of an error.
+ * Brave HTML (429 slider captcha), Yandex (showcaptcha), Ecosia/Mojeek/
+ * Lycos (unreachable), Startpage (captcha), Marginalia/Qwant HTML (nothing
+ * parseable), public SearXNG instances (429/captcha/dead), Google HTML
+ * (JS shell, no results) and dl.google.com (a download host, not search)
+ * were all checked and are not usable keyless, so they are not in the chain.
  *
  * Each attempt gets a short call timeout, so a hung engine costs seconds,
  * not the whole tool budget. A configured backend (SearXNG / Brave API /
@@ -88,8 +96,9 @@ class WebSearcher(private val httpClients: HttpClientProvider, private val local
         val attempts: List<Pair<String, suspend () -> List<SearchHit>>> = listOf(
             "Bing" to { bingRss(query, count) },
             "Bing HTML" to { bingHtml(query, count) },
-            "DuckDuckGo Lite" to { duckDuckGoLite(query) },
-            "DuckDuckGo" to { duckDuckGoHtml(query) },
+            "DDG Lite" to { duckDuckGoLite(query) },
+            "DDG" to { duckDuckGoHtml(query) },
+            "Wikipedia" to { wikipediaOpenSearch(query, count) },
         )
         val failures = mutableListOf<String>()
         for ((name, attempt) in attempts) {
@@ -100,31 +109,57 @@ class WebSearcher(private val httpClients: HttpClientProvider, private val local
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                failures += "$name: ${e.message ?: e.javaClass.simpleName}"
+                failures += "$name: ${shortFailure(e)}"
             }
         }
         throw IllegalStateException("Web search is unavailable right now (${failures.joinToString("; ")})")
     }
 
-    private suspend fun bingRss(query: String, count: Int): List<SearchHit> {
-        val url = BING_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("format", "rss")
+    /** One short line per failed engine, whatever the exception carried. */
+    private fun shortFailure(e: Exception): String =
+        (e.message ?: e.javaClass.simpleName).replace(Regex("\\s+"), " ").trim()
+            .take(MAX_FAILURE_CHARS).trimEnd().ifEmpty { e.javaClass.simpleName }
+
+    private fun bingUrl(query: String, count: Int, rss: Boolean): String {
+        val locale = locale()
+        return BING_SEARCH_URL.toHttpUrl().newBuilder()
+            .apply { if (rss) addQueryParameter("format", "rss") }
             .addQueryParameter("q", query)
             .addQueryParameter("count", count.coerceAtLeast(MIN_BING_COUNT).toString())
-            .apply { SearchLanguage.bingLanguage(locale())?.let { addQueryParameter("setlang", it) } }
+            // mkt/cc, never setlang: setlang=ru empties the RSS feed.
+            .apply { SearchLanguage.bingMarket(locale)?.let { addQueryParameter("mkt", it) } }
+            .apply { SearchLanguage.bingCountry(locale)?.let { addQueryParameter("cc", it) } }
             .build()
-        val xml = httpClients.fast(ATTEMPT_TIMEOUT_MS).fetchText(browserRequest(url.toString()), maxBytes = RSS_MAX_BYTES)
+            .toString()
+    }
+
+    private suspend fun bingRss(query: String, count: Int): List<SearchHit> {
+        val xml = httpClients.fast(ATTEMPT_TIMEOUT_MS)
+            .fetchText(browserRequest(bingUrl(query, count, rss = true), DESKTOP_USER_AGENT), maxBytes = RSS_MAX_BYTES)
         return BingRss.parse(xml)
     }
 
     private suspend fun bingHtml(query: String, count: Int): List<SearchHit> {
-        val url = BING_SEARCH_URL.toHttpUrl().newBuilder()
-            .addQueryParameter("q", query)
-            .addQueryParameter("count", count.coerceAtLeast(MIN_BING_COUNT).toString())
-            .apply { SearchLanguage.bingLanguage(locale())?.let { addQueryParameter("setlang", it) } }
-            .build()
-        val html = httpClients.fast(ATTEMPT_TIMEOUT_MS).fetchText(browserRequest(url.toString()), maxBytes = HTML_MAX_BYTES)
+        // Desktop UA is load-bearing: Bing's mobile markup has no b_algo.
+        val html = httpClients.fast(ATTEMPT_TIMEOUT_MS)
+            .fetchText(browserRequest(bingUrl(query, count, rss = false), DESKTOP_USER_AGENT), maxBytes = HTML_MAX_BYTES)
         return BingHtml.parse(html)
+    }
+
+    private suspend fun wikipediaOpenSearch(query: String, count: Int): List<SearchHit> {
+        val language = SearchLanguage.wikipediaLanguage(locale())
+        val url = "https://$language.wikipedia.org/w/api.php".toHttpUrl().newBuilder()
+            .addQueryParameter("action", "opensearch")
+            .addQueryParameter("search", query)
+            .addQueryParameter("limit", count.coerceIn(1, MAX_API_RESULTS).toString())
+            .addQueryParameter("namespace", "0")
+            .addQueryParameter("format", "json")
+            .build()
+        val body = httpClients.fast(ATTEMPT_TIMEOUT_MS).fetchText(
+            Request.Builder().url(url).header("User-Agent", WIKIPEDIA_USER_AGENT).build(),
+            maxBytes = RSS_MAX_BYTES,
+        )
+        return WikipediaOpenSearch.parse(body)
     }
 
     private suspend fun duckDuckGoLite(query: String): List<SearchHit> {
@@ -154,9 +189,9 @@ class WebSearcher(private val httpClients: HttpClientProvider, private val local
     private fun isDuckDuckGoCaptcha(html: String): Boolean =
         html.contains("anomaly-modal", ignoreCase = true) || html.contains("bots use DuckDuckGo", ignoreCase = true)
 
-    private fun browserRequest(url: String): Request = Request.Builder()
+    private fun browserRequest(url: String, userAgent: String): Request = Request.Builder()
         .url(url)
-        .header("User-Agent", BROWSER_USER_AGENT)
+        .header("User-Agent", userAgent)
         .header("Accept-Language", acceptLanguage())
         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
         .build()
@@ -219,7 +254,13 @@ class WebSearcher(private val httpClients: HttpClientProvider, private val local
         const val ATTEMPT_TIMEOUT_MS = 7_000L
         const val RSS_MAX_BYTES = 256L * 1024
         const val HTML_MAX_BYTES = 768L * 1024
+        const val MAX_FAILURE_CHARS = 80
+        /** DuckDuckGo keeps the mobile UA it already worked with. */
         const val BROWSER_USER_AGENT = "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36"
+        /** Bing only serves parseable `b_algo` markup to desktop browsers. */
+        const val DESKTOP_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+        /** Wikimedia UA policy: descriptive name + a contact URL. */
+        const val WIKIPEDIA_USER_AGENT = "SparkAndroid/0.9.9 (https://github.com/flexOwnerAL/Spark; personal assistant app; keyless tool lookup)"
     }
 }
 
@@ -245,12 +286,14 @@ internal object BingRss {
 }
 
 internal object BingHtml {
-    private val resultBlock = Regex("<li class=\"b_algo\"")
+    // Attribute order and extra classes vary (<li class="b_algo" data-id
+    // iid=SERP.1>, data-id before class, class="b_algo b_algoBorder"…).
+    private val resultBlock = Regex("<li\\b[^>]*\\bclass\\s*=\\s*[\"'][^\"']*\\bb_algo\\b[^\"']*[\"'][^>]*>")
     // Bing emits both <h2><a href>…</a></h2> and <a href><h2>…</h2></a>.
     private val titleLink = Regex(
         "<h2[^>]*>\\s*<a[^>]*href=\"([^\"]+)\"[^>]*>([\\s\\S]*?)</a>|<a[^>]*href=\"([^\"]+)\"[^>]*>\\s*<h2[^>]*>([\\s\\S]*?)</h2>",
     )
-    private val caption = Regex("class=\"b_caption\"[\\s\\S]*?<p[^>]*>([\\s\\S]*?)</p>")
+    private val caption = Regex("class\\s*=\\s*[\"'][^\"']*\\bb_caption\\b[^\"']*[\"'][^>]*>[\\s\\S]*?<p[^>]*>([\\s\\S]*?)</p>")
 
     fun parse(html: String): List<SearchHit> = html.split(resultBlock).drop(1).mapNotNull { block ->
         val link = titleLink.find(block) ?: return@mapNotNull null
@@ -318,4 +361,31 @@ object DuckDuckGoHtml {
         val encoded = normalized.substringAfter("uddg=", missingDelimiterValue = "").substringBefore('&')
         return if (encoded.isEmpty()) normalized else URLDecoder.decode(encoded, Charsets.UTF_8.name())
     }
+}
+
+/**
+ * Wikipedia opensearch: `["query", ["Title", …], ["description", …],
+ * ["https://…/wiki/Title", …]]`. Descriptions are usually empty strings
+ * (Wikimedia turned extracts off here), so hits are title + URL.
+ */
+internal object WikipediaOpenSearch {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun parse(body: String): List<SearchHit> {
+        val root = runCatching { json.parseToJsonElement(body) as? JsonArray }.getOrNull() ?: return emptyList()
+        val titles = strings(root.getOrNull(1))
+        val descriptions = strings(root.getOrNull(2))
+        val urls = strings(root.getOrNull(3))
+        return urls.mapIndexedNotNull { index, url ->
+            if (!url.startsWith("http")) return@mapIndexedNotNull null
+            SearchHit(
+                title = titles.getOrElse(index) { "" }.ifEmpty { url },
+                url = url,
+                snippet = descriptions.getOrElse(index) { "" },
+            )
+        }
+    }
+
+    private fun strings(element: JsonElement?): List<String> =
+        (element as? JsonArray)?.map { (it as? JsonPrimitive)?.content.orEmpty() }.orEmpty()
 }

@@ -242,6 +242,8 @@
     <string name="chat_header_align_start">Left</string>
     <string name="chat_header_align_center">Center</string>
     <string name="chat_header_opacity">Background opacity</string>
+    <string name="chat_header_fade_strength">Fade strength</string>
+    <string name="chat_header_fade_height">Fade height</string>
     <string name="chat_header_preview_agent">Assistant</string>
     <string name="chat_header_preview_project">Travel</string>
     <string name="quick_actions_title">Quick actions</string>
@@ -297,6 +299,12 @@
     <string name="tools_crypto_summary">BTC, ETH, TON and other coin prices</string>
     <string name="tools_holidays_title">Public holidays</string>
     <string name="tools_holidays_summary">Holidays by country and year</string>
+    <string name="tools_ip_title">IP lookup</string>
+    <string name="tools_ip_summary">City, country, provider and timezone for an IP address</string>
+    <string name="tools_sunrise_title">Sunrise and sunset</string>
+    <string name="tools_sunrise_summary">Sunrise, sunset, solar noon and day length by coordinates</string>
+    <string name="tools_iss_title">ISS position</string>
+    <string name="tools_iss_summary">Where the space station is right now</string>
     <string name="tools_qr_title">Make a QR code</string>
     <string name="tools_qr_summary">QR picture for a link or text; the content is sent to the QR service</string>
     <string name="tools_save_note_title">Save a note</string>

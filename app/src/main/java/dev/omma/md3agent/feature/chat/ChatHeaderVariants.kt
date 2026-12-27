@@ -111,24 +111,16 @@ internal fun chatHeaderClearance(state: ChatUiState): Dp {
 internal fun Modifier.headerBackground(options: ChatHeaderOptions, overGradient: Boolean = false): Modifier {
     val colors = MaterialTheme.colorScheme
     val alpha = options.clampedOpacity
+    headerFadeSpec(options, overGradient)?.let { spec ->
+        return headerFade(spec.color, spec.topAlpha, spec.bandAlpha, options.clampedFadeHeightDp)
+    }
     return when (options.background) {
-        // Over a gradient chat background an opaque background-coloured fade
-        // paints a visible stripe under the header. Use only a light surface
-        // scrim there and let the gradient itself show through, so the
-        // header sits in the same gradient with no hard edge.
-        HeaderBackground.FADE ->
-            if (overGradient) headerFade(colors.surface, alpha, soft = true, topAlpha = GRADIENT_SCRIM_TOP_ALPHA, bandAlpha = GRADIENT_SCRIM_BAND_ALPHA)
-            else headerFade(colors.background, alpha, soft = false)
-        HeaderBackground.BLUR_FADE ->
-            if (overGradient) headerFade(colors.surface, alpha, soft = true, topAlpha = GRADIENT_SCRIM_TOP_ALPHA, bandAlpha = GRADIENT_SCRIM_BAND_ALPHA)
-            else headerFade(colors.surfaceContainer, alpha, soft = true)
         HeaderBackground.SOLID -> background(colors.background.copy(alpha = alpha))
         HeaderBackground.TRANSLUCENT -> background(
             colors.surfaceContainer.copy(
                 alpha = (if (overGradient) GRADIENT_TRANSLUCENT_ALPHA else TRANSLUCENT_ALPHA) * alpha,
             ),
         )
-        HeaderBackground.TRANSPARENT -> this
         HeaderBackground.ACCENT -> background(colors.primaryContainer.copy(alpha = alpha))
         HeaderBackground.GRADIENT -> background(
             Brush.horizontalGradient(
@@ -136,6 +128,84 @@ internal fun Modifier.headerBackground(options: ChatHeaderOptions, overGradient:
             ),
         )
         HeaderBackground.INVERSE -> background(colors.inverseSurface.copy(alpha = alpha))
+        // Fade backgrounds are handled by headerFadeSpec above.
+        HeaderBackground.FADE, HeaderBackground.BLUR_FADE, HeaderBackground.TRANSPARENT -> this
+    }
+}
+
+/** Gradient alphas for a fade-style header background. */
+private class HeaderFadeSpec(val color: Color, val topAlpha: Float, val bandAlpha: Float)
+
+/**
+ * Fade parameters for FADE / BLUR_FADE / TRANSPARENT, null for the rest.
+ *
+ * TRANSPARENT has no band of its own: only a light scrim whose top alpha is
+ * the user's fadeStrength (0 = fully transparent), easing out below the
+ * header. FADE / BLUR_FADE keep their original alphas at the default
+ * strength and scale with the slider. Over a gradient chat background an
+ * opaque background-coloured fade would paint a visible stripe, so only a
+ * light surface scrim is used there and the gradient shows through.
+ * The colour always comes from the theme (background/surface), so title
+ * text in onSurface stays readable in light and dark themes alike.
+ */
+@Composable
+private fun headerFadeSpec(options: ChatHeaderOptions, overGradient: Boolean): HeaderFadeSpec? {
+    val colors = MaterialTheme.colorScheme
+    val opacity = options.clampedOpacity
+    val strength = options.clampedFadeStrength
+    // 1 at the default strength, so FADE / BLUR_FADE look as before.
+    val factor = strength / ChatHeaderOptions.DEFAULT_FADE_STRENGTH
+    fun scaled(base: Float) = (base * factor * opacity).coerceIn(0f, 1f)
+    return when (options.background) {
+        HeaderBackground.FADE ->
+            if (overGradient) HeaderFadeSpec(colors.surface, scaled(GRADIENT_SCRIM_TOP_ALPHA), scaled(GRADIENT_SCRIM_BAND_ALPHA))
+            else HeaderFadeSpec(colors.background, scaled(TOP_ALPHA), scaled(BAND_ALPHA))
+        HeaderBackground.BLUR_FADE ->
+            if (overGradient) HeaderFadeSpec(colors.surface, scaled(GRADIENT_SCRIM_TOP_ALPHA), scaled(GRADIENT_SCRIM_BAND_ALPHA))
+            else HeaderFadeSpec(colors.surfaceContainer, scaled(TOP_ALPHA), scaled(SOFT_BAND_ALPHA))
+        HeaderBackground.TRANSPARENT -> {
+            val top = (strength * opacity * if (overGradient) GRADIENT_TRANSPARENT_SCALE else 1f).coerceIn(0f, 1f)
+            HeaderFadeSpec(
+                color = if (overGradient) colors.surface else colors.background,
+                topAlpha = top,
+                bandAlpha = top * TRANSPARENT_BAND_SCALE,
+            )
+        }
+        else -> null
+    }
+}
+
+/**
+ * Soft fade tail under the floating header card. The card itself stays
+ * opaque (scrolling text through it made the title unreadable), so a
+ * fade-style background only softens the area below the card: the gradient
+ * rises gently behind the card's bottom edge and eases out over
+ * fadeHeightDp, with no hard line beside the card.
+ */
+@Composable
+internal fun Modifier.headerFadeTail(options: ChatHeaderOptions, overGradient: Boolean = false): Modifier {
+    val spec = headerFadeSpec(options, overGradient) ?: return this
+    val peak = spec.bandAlpha * FLOATING_TAIL_SCALE
+    val fadeHeightDp = options.clampedFadeHeightDp
+    if (peak <= 0f || fadeHeightDp <= 0) return this
+    return drawBehind {
+        val fadePx = fadeHeightDp.dp.toPx()
+        val total = size.height + fadePx
+        val overlapPx = minOf(FLOATING_TAIL_OVERLAP.toPx(), fadePx)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to spec.color.copy(alpha = 0f),
+                    (size.height - overlapPx) / total to spec.color.copy(alpha = 0f),
+                    size.height / total to spec.color.copy(alpha = peak),
+                    (size.height + fadePx / 2f) / total to spec.color.copy(alpha = peak * FADE_MID_SCALE),
+                    1f to spec.color.copy(alpha = 0f),
+                ),
+                startY = 0f,
+                endY = total,
+            ),
+            size = Size(size.width, total),
+        )
     }
 }
 
@@ -156,21 +226,42 @@ internal fun headerSurfaceColor(options: ChatHeaderOptions): Color {
     }
 }
 
+/**
+ * Vertical gradient behind the header: [topAlpha] at the very top,
+ * [bandAlpha] at the header's bottom edge, then easing out to nothing
+ * [fadeHeightDp] below it (drawn past the header's bounds, over the
+ * scrolling messages). A zero fade height completes the fade at the
+ * bottom edge instead of leaving a hard line there.
+ */
 private fun Modifier.headerFade(
     color: Color,
-    alpha: Float,
-    soft: Boolean,
-    topAlpha: Float = TOP_ALPHA,
-    bandAlpha: Float? = null,
+    topAlpha: Float,
+    bandAlpha: Float,
+    fadeHeightDp: Int,
 ): Modifier = drawBehind {
-    val fade = if (soft) SOFT_FADE_HEIGHT else FADE_HEIGHT
-    val total = size.height + fade.toPx()
-    val band = (bandAlpha ?: if (soft) SOFT_BAND_ALPHA else BAND_ALPHA) * alpha
+    if (topAlpha <= 0f && bandAlpha <= 0f) return@drawBehind
+    val fadePx = fadeHeightDp.dp.toPx()
+    if (fadePx <= 0f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to color.copy(alpha = topAlpha),
+                    1f to color.copy(alpha = 0f),
+                ),
+                startY = 0f,
+                endY = size.height,
+            ),
+            size = size,
+        )
+        return@drawBehind
+    }
+    val total = size.height + fadePx
     drawRect(
         brush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0f to color.copy(alpha = topAlpha * alpha),
-                size.height / total to color.copy(alpha = band),
+                0f to color.copy(alpha = topAlpha),
+                size.height / total to color.copy(alpha = bandAlpha),
+                (size.height + fadePx / 2f) / total to color.copy(alpha = bandAlpha * FADE_MID_SCALE),
                 1f to color.copy(alpha = 0f),
             ),
             startY = 0f,
@@ -428,7 +519,12 @@ internal fun FloatingChatHeader(
         HeaderShape.PILL -> CircleShape
         HeaderShape.SQUARE -> RoundedCornerShape(SQUARE_RADIUS)
     }
-    Box(modifier.fillMaxWidth().padding(top = topInset + FLOATING_MARGIN, start = FLOATING_SIDE, end = FLOATING_SIDE)) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .headerFadeTail(options, overGradient = state.appearance.hasGradientBackground)
+            .padding(top = topInset + FLOATING_MARGIN, start = FLOATING_SIDE, end = FLOATING_SIDE),
+    ) {
         Surface(
             shape = shape,
             color = headerSurfaceColor(options),
@@ -596,8 +692,7 @@ private val MODEL_GLYPH = 12.dp
 private val MODEL_ARROW = 18.dp
 private val PROJECT_GLYPH = 12.dp
 private val SUBTITLE_RING = 12.dp
-private val FADE_HEIGHT = 28.dp
-private val SOFT_FADE_HEIGHT = 44.dp
+private val FLOATING_TAIL_OVERLAP = 18.dp
 private val FLOATING_MARGIN = 8.dp
 private val FLOATING_SIDE = 12.dp
 private val FLOATING_RADIUS = 24.dp
@@ -618,6 +713,14 @@ private const val BORDER_ALPHA = 0.6f
 private const val GRADIENT_SCRIM_TOP_ALPHA = 0.38f
 private const val GRADIENT_SCRIM_BAND_ALPHA = 0.2f
 private const val GRADIENT_TRANSLUCENT_ALPHA = 0.45f
+/** TRANSPARENT scrim is weaker over a gradient background, like the other fades. */
+private const val GRADIENT_TRANSPARENT_SCALE = 0.6f
+/** Alpha at the header's bottom edge relative to the top, for TRANSPARENT. */
+private const val TRANSPARENT_BAND_SCALE = 0.8f
+/** Alpha halfway down the fade tail relative to the band alpha (ease-out). */
+private const val FADE_MID_SCALE = 0.32f
+/** Peak alpha of the fade tail under the floating card relative to the band alpha. */
+private const val FLOATING_TAIL_SCALE = 0.55f
 
 /**
  * New-chat header content: title and the model chip on ONE row, left

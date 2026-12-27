@@ -9,6 +9,7 @@ import dev.omma.md3agent.tools.Tool
 import dev.omma.md3agent.tools.ToolArgumentException
 import dev.omma.md3agent.tools.ToolOutcome
 import dev.omma.md3agent.tools.integerProperty
+import dev.omma.md3agent.tools.numberProperty
 import dev.omma.md3agent.tools.objectSchema
 import dev.omma.md3agent.tools.optionalInt
 import dev.omma.md3agent.tools.optionalString
@@ -39,7 +40,8 @@ import java.util.Locale
  */
 
 private const val LOOKUP_TIMEOUT_MS = 12_000L
-private const val SPARK_USER_AGENT = "SparkAndroid/0.9.9 (personal assistant app; keyless tool lookup)"
+/** Wikimedia UA policy: descriptive name + a contact URL. Used for every lookup here. */
+private const val SPARK_USER_AGENT = "SparkAndroid/0.9.9 (https://github.com/flexOwnerAL/Spark; personal assistant app; keyless tool lookup)"
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull
@@ -411,5 +413,169 @@ class PublicHolidaysTool(private val httpClients: HttpClientProvider) : Tool {
         private const val HOLIDAYS_URL = "https://date.nager.at/api/v3/PublicHolidays"
         private const val MIN_YEAR = 2000
         private const val MAX_YEAR = 2100
+    }
+}
+
+class IpLookupTool(private val httpClients: HttpClientProvider) : Tool {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override val parallelSafe = true
+    // Short: the device's own public IP changes with the network/VPN.
+    override val cacheTtlMs = 10 * 60_000L
+    override val timeoutMs = LOOKUP_TIMEOUT_MS
+
+    override val spec = ToolSpec(
+        name = NAME,
+        description = "Looks up an IP address (ipapi.co, no key): city, region, country, provider and timezone. " +
+            "Without an ip argument it looks up this device's own public IP address.",
+        parameters = objectSchema(required = emptyList()) {
+            stringProperty("ip", "IPv4 or IPv6 address, for example \"8.8.8.8\"; omit for the device's own public IP")
+        },
+    )
+
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+        val ip = arguments.optionalString("ip")
+        if (ip != null && (!ip.matches(Regex("[0-9a-fA-F:.]{2,45}")) || ("." !in ip && ":" !in ip))) {
+            throw ToolArgumentException("\"$ip\" is not an IPv4 or IPv6 address")
+        }
+        val url = IP_API_URL.toHttpUrl().newBuilder()
+            .apply { if (ip != null) addPathSegment(ip) }
+            .addPathSegment("json")
+            .addPathSegment("")
+            .build()
+        val body = httpClients.fast().fetchText(Request.Builder().url(url).header("User-Agent", SPARK_USER_AGENT).build())
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            ?: return ToolOutcome.error("ipapi.co returned an unexpected response")
+        if (root.text("error") == "true") {
+            return ToolOutcome.error("ipapi.co: ${root.text("reason") ?: "lookup failed"}")
+        }
+        val address = root.text("ip") ?: return ToolOutcome.error("ipapi.co returned an unexpected response")
+        val location = listOfNotNull(root.text("city"), root.text("region"), root.text("country_name"))
+            .distinct().joinToString(", ")
+        val countryCode = root.text("country_code")?.let { " ($it)" }.orEmpty()
+        val provider = listOfNotNull(root.text("org"), root.text("asn")?.let { "($it)" }).joinToString(" ")
+        val timezone = listOfNotNull(root.text("timezone"), root.text("utc_offset")?.let { "(UTC $it)" }).joinToString(" ")
+        val coordinates = listOfNotNull(root.number("latitude"), root.number("longitude"))
+            .takeIf { it.size == 2 }?.joinToString(", ")
+        val lines = listOfNotNull(
+            "IP: $address",
+            location.takeIf { it.isNotBlank() }?.let { "Location: $it$countryCode" },
+            provider.takeIf { it.isNotBlank() }?.let { "Provider: $it" },
+            timezone.takeIf { it.isNotBlank() }?.let { "Timezone: $it" },
+            coordinates?.let { "Coordinates: $it" },
+        )
+        return ToolOutcome(lines.joinToString("\n"))
+    }
+
+    companion object {
+        const val NAME = "ip_lookup"
+        private const val IP_API_URL = "https://ipapi.co"
+    }
+}
+
+class SunriseSunsetTool(private val httpClients: HttpClientProvider) : Tool {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override val parallelSafe = true
+    override val cacheTtlMs = 60 * 60_000L
+    override val timeoutMs = LOOKUP_TIMEOUT_MS
+
+    override val spec = ToolSpec(
+        name = NAME,
+        description = "Today's sunrise, sunset, solar noon and day length for coordinates " +
+            "(sunrise-sunset.org, no key). Times are UTC. Get coordinates for a place with geocode_place.",
+        parameters = objectSchema(required = listOf("lat", "lng")) {
+            numberProperty("lat", "Latitude, -90 to 90, for example 55.7558")
+            numberProperty("lng", "Longitude, -180 to 180, for example 37.6173")
+        },
+    )
+
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+        val lat = arguments.requireDouble("lat")
+        val lng = arguments.requireDouble("lng")
+        if (lat !in -90.0..90.0) throw ToolArgumentException("lat must be between -90 and 90, got $lat")
+        if (lng !in -180.0..180.0) throw ToolArgumentException("lng must be between -180 and 180, got $lng")
+        val url = SUN_API_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("lat", lat.toString())
+            .addQueryParameter("lng", lng.toString())
+            .addQueryParameter("formatted", "0")
+            .build()
+        val body = httpClients.fast().fetchText(Request.Builder().url(url).header("User-Agent", SPARK_USER_AGENT).build())
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            ?: return ToolOutcome.error("sunrise-sunset.org returned an unexpected response")
+        val status = root.text("status")
+        if (status != "OK") return ToolOutcome.error("sunrise-sunset.org: ${status ?: "unexpected response"}")
+        val results = root["results"] as? JsonObject
+            ?: return ToolOutcome.error("sunrise-sunset.org returned an unexpected response")
+        val dayLength = results.number("day_length")?.toLong()?.let { seconds ->
+            "${seconds / 3600} h ${seconds % 3600 / 60} min"
+        }
+        val lines = listOfNotNull(
+            "Sun times today for $lat, $lng (UTC):",
+            results.text("sunrise")?.let { "Sunrise: ${utcTime(it)}" },
+            results.text("sunset")?.let { "Sunset: ${utcTime(it)}" },
+            results.text("solar_noon")?.let { "Solar noon: ${utcTime(it)}" },
+            dayLength?.let { "Day length: $it" },
+        )
+        if (lines.size == 1) return ToolOutcome.error("sunrise-sunset.org returned no sun times for $lat, $lng")
+        return ToolOutcome(lines.joinToString("\n"))
+    }
+
+    private fun JsonObject.requireDouble(name: String): Double {
+        val primitive = this[name] as? JsonPrimitive
+        return primitive?.doubleOrNull ?: primitive?.contentOrNull?.toDoubleOrNull()
+            ?: throw ToolArgumentException("A numeric parameter '$name' is required")
+    }
+
+    /** "2026-12-27T05:12:34+00:00" -> "05:12:34 UTC". */
+    private fun utcTime(iso: String): String = iso.substringAfter('T', iso).take(8) + " UTC"
+
+    companion object {
+        const val NAME = "sunrise_sunset"
+        private const val SUN_API_URL = "https://api.sunrise-sunset.org/json"
+    }
+}
+
+class IssPositionTool(private val httpClients: HttpClientProvider) : Tool {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    override val parallelSafe = true
+    // The station moves ~7.7 km/s, so only a very short cache.
+    override val cacheTtlMs = 30_000L
+    override val timeoutMs = LOOKUP_TIMEOUT_MS
+
+    override val spec = ToolSpec(
+        name = NAME,
+        description = "Current position of the International Space Station (wheretheiss.at, no key): " +
+            "latitude, longitude, altitude, speed and whether it is in sunlight or eclipsed.",
+        parameters = objectSchema(required = emptyList()) {},
+    )
+
+    override suspend fun execute(arguments: JsonObject, settings: ToolSettings): ToolOutcome {
+        val body = httpClients.fast().fetchText(
+            Request.Builder().url(ISS_API_URL).header("User-Agent", SPARK_USER_AGENT).build(),
+        )
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+            ?: return ToolOutcome.error("wheretheiss.at returned an unexpected response")
+        val latitude = root.number("latitude")
+        val longitude = root.number("longitude")
+        if (latitude == null || longitude == null) {
+            return ToolOutcome.error("wheretheiss.at returned an unexpected response")
+        }
+        val lines = listOfNotNull(
+            "ISS position now:",
+            "Latitude: ${format(latitude, 4)}, longitude: ${format(longitude, 4)}",
+            root.number("altitude")?.let { "Altitude: ${format(it, 1)} km" },
+            root.number("velocity")?.let { "Speed: ${format(it, 0)} km/h" },
+            root.text("visibility")?.let { "Visibility: $it" },
+        )
+        return ToolOutcome(lines.joinToString("\n"))
+    }
+
+    private fun format(value: Double, decimals: Int): String = String.format(Locale.US, "%.${decimals}f", value)
+
+    companion object {
+        const val NAME = "iss_position"
+        private const val ISS_API_URL = "https://api.wheretheiss.at/v1/satellites/25544"
     }
 }

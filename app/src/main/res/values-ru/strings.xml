@@ -230,6 +230,8 @@
     <string name="chat_header_align_start">Слева</string>
     <string name="chat_header_align_center">По центру</string>
     <string name="chat_header_opacity">Непрозрачность фона</string>
+    <string name="chat_header_fade_strength">Сила затухания</string>
+    <string name="chat_header_fade_height">Высота затухания</string>
     <string name="chat_header_preview_agent">Ассистент</string>
     <string name="chat_header_preview_project">Путешествия</string>
     <string name="quick_actions_title">Быстрые действия</string>
@@ -285,6 +287,12 @@
     <string name="tools_crypto_summary">Цены BTC, ETH, TON и других монет</string>
     <string name="tools_holidays_title">Праздники</string>
     <string name="tools_holidays_summary">Выходные и праздники по стране и году</string>
+    <string name="tools_ip_title">IP-адрес</string>
+    <string name="tools_ip_summary">Город, страна, провайдер и часовой пояс по IP</string>
+    <string name="tools_sunrise_title">Восход и закат</string>
+    <string name="tools_sunrise_summary">Восход, закат, полдень и длина дня по координатам</string>
+    <string name="tools_iss_title">Позиция МКС</string>
+    <string name="tools_iss_summary">Где космическая станция прямо сейчас</string>
     <string name="tools_qr_title">QR-код</string>
     <string name="tools_qr_summary">Картинка QR для ссылки или текста; содержимое отправляется в QR-сервис</string>
     <string name="tools_save_note_title">Сохранить заметку</string>
